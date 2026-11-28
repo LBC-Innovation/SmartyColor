@@ -94,6 +94,13 @@ export function galleryBook(photos: V2PhotoEntry[], projectId: string | null, pr
       ...(photo.remote ? { photoSource: { storagePath: photo.remote.storagePath, url: photo.previewUrl } } : {}),
       sheetOrientation: version.orientation ?? photoOrientation(photo),
       rotation: 0,
+      sheetVersions: pageVersions(photo).map((v) => ({
+        revisionId: v.id,
+        title: v.sheet.title,
+        imageUrl: v.sheet.displayUrl ?? v.sheet.imageDataUrl,
+        orientation: v.orientation ?? photoOrientation(photo),
+        createdAt: v.createdAt,
+      })),
       // Framed or edge to edge is one choice for the whole book, made in the order panel.
       fit: "framed" as const,
     });

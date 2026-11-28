@@ -3,11 +3,12 @@
 import { fasterShippingChoices, fasterShippingPrompt, scrollToShippingSpeeds, shippingLevelLabel } from "@/lib/orders/shippingLevels";
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Check, CheckCircle2, ChevronLeft, ChevronRight, Copy, Download, Gift, ImagePlus, Loader2, NotebookPen, Square, X } from "lucide-react";
+import { Check, CheckCircle2, ChevronLeft, ChevronRight, Copy, Download, Gift, ImagePlus, Layers, Loader2, NotebookPen, Square, X } from "lucide-react";
 import { BookCoverCanvas } from "@/components/v2/book-order/BookCoverCanvas";
 import { BookCoverCredit } from "@/components/v2/book-order/BookCoverCredit";
 import { BookPrintGuidesToggle } from "@/components/v2/book-order/BookPrintGuidesToggle";
 import { BookPrintPagePreview } from "@/components/v2/book-order/BookPrintPagePreview";
+import { BookSheetVersionsModal } from "@/components/v2/book-order/BookSheetVersionsModal";
 import { useModalLayer } from "@/components/v2/ui/useModalLayer";
 import { recheckTopUp, useTopUpStatus } from "@/components/v2/credits/useCreditCheckoutReturn";
 import { useV2Toast } from "@/components/v2/V2Toast";
@@ -34,6 +35,8 @@ type Props = {
   onClose: () => void;
   /** "Fix this page": close, and open that page in the editor. Gets the book page's photo id. */
   onFixPage: (libraryPhotoId: string) => void;
+  /** "Other versions": print another of the page's coloring sheets. Gets the book page's photo id. */
+  onPickVersion: (libraryPhotoId: string, revisionId: string) => void;
   /** An overview "Edit" link: close, and open that row of the order panel. */
   onEditRow: (row: OrderRow) => void;
   /** On a blank page: close and open the photo picker, so a new photo can take its place. */
@@ -58,7 +61,7 @@ function useWide() {
 }
 
 /** Proof, overview and thank-you in one dialog: full screen on phones, large on desktop. */
-export function ConfirmPurchaseModal({ order, initialStep, autoPlace, onClose, onFixPage, onEditRow, onAddPhoto }: Props) {
+export function ConfirmPurchaseModal({ order, initialStep, autoPlace, onClose, onFixPage, onPickVersion, onEditRow, onAddPhoto }: Props) {
   const panelRef = useRef<HTMLDivElement>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
   const wide = useWide();
@@ -77,6 +80,19 @@ export function ConfirmPurchaseModal({ order, initialStep, autoPlace, onClose, o
   const [step, setStep] = useState<ConfirmStep>(initialStep === "overview" && order.proofConfirmed ? "overview" : "proof");
   const [showGuides, setShowGuides] = useState(false);
   const printed = !order.isDigital;
+  /** The page whose other versions are open, and the version just picked for it. */
+  const [versionsPageId, setVersionsPageId] = useState<string | null>(null);
+  const [versionPicked, setVersionPicked] = useState<{ pageId: string; revisionId: string } | null>(null);
+  const versionsChoice = useMemo(() => {
+    if (!versionsPageId) return null;
+    const i = order.plan.allPages.findIndex((p) => p.id === versionsPageId);
+    const page = order.plan.allPages[i];
+    return page?.kind === "photo" ? { page, pageNumber: i + 1 } : null;
+  }, [versionsPageId, order.plan.allPages]);
+  function openVersions(pageId: string) {
+    setVersionPicked(null);
+    setVersionsPageId(pageId);
+  }
 
   // ---- proof items ------------------------------------------------------------------
   const allItems = useMemo<ProofItem[]>(() => {
@@ -264,7 +280,10 @@ export function ConfirmPurchaseModal({ order, initialStep, autoPlace, onClose, o
             {item.kind === "front" ? "Front cover" : item.kind === "back" ? "Back cover" : `Page ${item.number}`}
           </p>
           {item.kind === "page" && item.page.kind === "photo" ? (
-            <FixButton onClick={() => onFixPage((item.page as Extract<BookWizardPage, { kind: "photo" }>).photoId)} />
+            <div className="flex items-center gap-1">
+              <VersionsButton page={item.page} onClick={() => openVersions(item.page.id)} />
+              <FixButton onClick={() => onFixPage((item.page as Extract<BookWizardPage, { kind: "photo" }>).photoId)} />
+            </div>
           ) : item.kind === "front" ? (
             <button type="button" className="min-h-11 px-2 text-sm font-semibold text-v2-link" onClick={() => onEditRow("cover")}>
               Fix the cover
@@ -380,7 +399,8 @@ export function ConfirmPurchaseModal({ order, initialStep, autoPlace, onClose, o
                             <div key={side} className="flex min-w-0 flex-1 flex-col">
                               <BookPrintPagePreview page={page} pageNumber={n} binding={order.binding} side={side} totalPages={order.plan.allPages.length} showGuides={showGuides} />
                               {page.kind === "photo" ? (
-                                <div className="mt-1 flex justify-center">
+                                <div className="mt-1 flex flex-wrap justify-center gap-1">
+                                  <VersionsButton page={page} onClick={() => openVersions(page.id)} />
                                   <FixButton onClick={() => onFixPage(page.photoId)} />
                                 </div>
                               ) : page.kind === "blank" && !page.back ? (
@@ -553,6 +573,18 @@ export function ConfirmPurchaseModal({ order, initialStep, autoPlace, onClose, o
           </footer>
         ) : null}
       </div>
+      {versionsChoice ? (
+        <BookSheetVersionsModal
+          choices={[versionsChoice]}
+          saving={null}
+          justPicked={versionPicked}
+          onPick={(pageId, revisionId) => {
+            onPickVersion(versionsChoice.page.photoId, revisionId);
+            setVersionPicked({ pageId, revisionId });
+          }}
+          onClose={() => setVersionsPageId(null)}
+        />
+      ) : null}
     </div>
   );
 }
@@ -597,6 +629,22 @@ function BlankPageChoices({
         </button>
       </div>
     </div>
+  );
+}
+
+/** Shown only for a page drawn more than once: opens its versions to pick which one prints. */
+function VersionsButton({ page, onClick }: { page: BookWizardPage; onClick: () => void }) {
+  const count = page.kind === "photo" ? (page.sheetVersions?.length ?? 0) : 0;
+  if (count < 2) return null;
+  return (
+    <button
+      type="button"
+      className="inline-flex min-h-11 items-center gap-1.5 rounded-full px-3 text-sm font-semibold text-v2-link hover:bg-v2-primary-light"
+      onClick={onClick}
+    >
+      <Layers className="h-4 w-4" aria-hidden />
+      Other versions ({count})
+    </button>
   );
 }
 
