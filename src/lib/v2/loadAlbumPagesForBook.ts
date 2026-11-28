@@ -4,7 +4,11 @@ import { loadV2ProjectSession, loadV2ProjectsMeta } from "@/lib/v2/studioSession
 import { projectMetaFromLibrary } from "@/lib/v2/cloudLibrary";
 import type { V2ProjectMeta } from "@/lib/v2/studioTypes";
 import type { LibraryPhoto, LibraryRevision } from "@/lib/library/types";
-import type { BookWizardPendingPhoto, BookWizardPhotoPage } from "@/lib/print/bookWizardTypes";
+import type {
+  BookWizardPendingPhoto,
+  BookWizardPhotoPage,
+  BookWizardSheetVersion,
+} from "@/lib/print/bookWizardTypes";
 import { activeSheetVersion, normalizeV2SheetRevisions, photoOrientation } from "@/lib/v2/studioTypes";
 
 export async function loadProjectsCatalog(cloud = false): Promise<V2ProjectMeta[]> {
@@ -20,6 +24,21 @@ export async function loadProjectsCatalog(cloud = false): Promise<V2ProjectMeta[
 /** Newest AI portrait version of a library photo, if it has one. */
 function portraitVersionOf(photo: LibraryPhoto): LibraryRevision | undefined {
   return photo.revisions.filter((r) => r.kind === "photo" && r.orientation !== "landscape").at(-1);
+}
+
+/** Every coloring sheet drawn for a library photo, oldest first. Portrait photo versions aren't sheets. */
+export function sheetVersionsOf(photo: LibraryPhoto): BookWizardSheetVersion[] {
+  return photo.revisions
+    .filter((r) => r.kind === "sheet")
+    .map((r) => ({
+      revisionId: r.id,
+      title: r.title,
+      imageUrl: r.displayUrl ?? r.url,
+      orientation:
+        ((r.orientation ?? photo.orientation) as BookWizardSheetVersion["orientation"] | null) ??
+        photo.printPrefs.orientation,
+      createdAt: r.createdAt,
+    }));
 }
 
 /**
@@ -71,6 +90,7 @@ export async function bookEntryFromLibraryPhoto(
         photo.printPrefs.orientation,
       rotation: 0,
       ...(portraitRevisionId ? { portraitRevisionId } : {}),
+      sheetVersions: sheetVersionsOf(photo),
     },
   };
 }

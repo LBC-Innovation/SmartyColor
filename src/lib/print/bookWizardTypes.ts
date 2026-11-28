@@ -4,6 +4,16 @@ import type { Orientation } from "@/lib/print/settings";
 
 export type PrintRotation = 0 | 90 | 180 | 270;
 
+/** One rendered coloring sheet of a photo, any of which the book could print. */
+export type BookWizardSheetVersion = {
+  revisionId: string;
+  title: string;
+  /** Short-lived URL for a screen-sized picture of the sheet. */
+  imageUrl: string;
+  orientation: Orientation;
+  createdAt: string;
+};
+
 export type BookWizardPhotoPage = {
   id: string;
   kind: "photo";
@@ -24,6 +34,8 @@ export type BookWizardPhotoPage = {
   fit?: PageFit;
   /** Newest AI portrait version of the photo (cloud libraries), which a portrait sheet is drawn from. */
   portraitRevisionId?: string;
+  /** Every coloring sheet drawn for the photo, oldest first (cloud libraries). */
+  sheetVersions?: BookWizardSheetVersion[];
 };
 
 /** A photo in a chosen album with no coloring sheet yet: shown in the wizard, but it can't print. */
