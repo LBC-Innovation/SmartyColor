@@ -1562,6 +1562,11 @@ export function ColorfulMemoriesApp() {
             if (!desktop) setBookOpen(false);
             if (target) openEditor(target.id, "page");
           }}
+          onPickVersion={(libraryPhotoId, revisionId) => {
+            // The same as picking the version in the page editor: it saves, and the book page follows.
+            const target = photosRef.current.find((p) => (p.remote?.photoId ?? p.id) === libraryPhotoId);
+            if (target) gen.selectRevision(target.id, revisionId);
+          }}
           onAddPhoto={() => {
             // The book updates as the new photo's page is made; the proof then asks only about what changed.
             setConfirm(null);
