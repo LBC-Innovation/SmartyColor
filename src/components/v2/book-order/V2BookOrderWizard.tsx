@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { BookOpen, Gift, Loader2 } from "lucide-react";
+import { BookOpen, Gift, Layers, Loader2 } from "lucide-react";
 import { V2StudioFrame } from "@/components/v2/V2Chrome";
 import { BookAlbumSelect } from "@/components/v2/book-order/BookAlbumSelect";
 import { BookCoverDesigner } from "@/components/v2/book-order/BookCoverDesigner";
@@ -25,6 +25,7 @@ import { V2AddCreditModal } from "@/components/v2/credits/V2AddCreditModal";
 import { useCreditCheckoutReturn } from "@/components/v2/credits/useCreditCheckoutReturn";
 import { useV2Toast } from "@/components/v2/V2Toast";
 import { BookFlipThroughModal } from "@/components/v2/book-order/BookFlipThroughModal";
+import { BookSheetVersionsModal } from "@/components/v2/book-order/BookSheetVersionsModal";
 import { BookOrderConfirmModal } from "@/components/v2/book-order/BookOrderConfirmModal";
 import { BookOrderPriceBar } from "@/components/v2/book-order/BookOrderPriceBar";
 import { BookOrderStepper, type BookOrderStep } from "@/components/v2/book-order/BookOrderStepper";
@@ -60,6 +61,7 @@ import {
 } from "@/lib/print/bookBindings";
 import { defaultCoverDesign, normalizeCoverDesign, type BookCoverDesign } from "@/lib/print/bookCover";
 import { clearCoverPictureCache, renderFrontCoverJpeg } from "@/lib/print/coverCanvas";
+import * as library from "@/lib/library/client";
 import { putToSignedUrl } from "@/lib/library/client";
 import { printRotationForBookPage } from "@/lib/print/bookPageImageFit";
 import {
@@ -112,6 +114,7 @@ import {
   collectPhotoPagesFromProjects,
   countProjectSheets,
   loadProjectsCatalog,
+  sheetVersionsOf,
 } from "@/lib/v2/loadAlbumPagesForBook";
 import type { V2ProjectMeta } from "@/lib/v2/studioTypes";
 
@@ -292,6 +295,10 @@ export function V2BookOrderWizard({ onCartCreated }: { onCartCreated?: (cartId: 
   const [addCreditShortfall, setAddCreditShortfall] = useState<number | null>(null);
 
   const [flipOpen, setFlipOpen] = useState(false);
+  /** The review step's picker for pages drawn more than once. */
+  const [versionsOpen, setVersionsOpen] = useState(false);
+  const [versionSaving, setVersionSaving] = useState<{ pageId: string; revisionId: string } | null>(null);
+  const [versionPicked, setVersionPicked] = useState<{ pageId: string; revisionId: string } | null>(null);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [placing, setPlacing] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -341,6 +348,14 @@ export function V2BookOrderWizard({ onCartCreated }: { onCartCreated?: (cartId: 
     [giftNotePage, fittedPages, binding, plan],
   );
   const softPrintPages = useSoftPrintPages(plan.allPages, binding);
+  /** Printed pages whose photo has more than one coloring sheet to choose from. */
+  const versionChoices = useMemo(
+    () =>
+      plan.allPages.flatMap((page, i) =>
+        page.kind === "photo" && (page.sheetVersions?.length ?? 0) > 1 ? [{ page, pageNumber: i + 1 }] : [],
+      ),
+    [plan.allPages],
+  );
   const formatFits = bookFormatFit(contentCount, binding).fits;
   const selectedQuote: BindingQuote | null = isDigital
     ? { totalCents: digitalCents, printCents: null, shippingCents: null, taxCents: null, loading: digitalCents == null, error: null }
@@ -1047,6 +1062,50 @@ export function V2BookOrderWizard({ onCartCreated }: { onCartCreated?: (cartId: 
       )} of credit.`
     : "Makes a portrait version of the photo, then draws a new page from it.";
 
+  /** Opens the version picker, re-reading the albums so every picture's link is fresh and new versions show. */
+  function openVersions() {
+    setVersionPicked(null);
+    setVersionsOpen(true);
+    const projectIds = [...new Set(versionChoices.map((c) => c.page.sourceProjectId))];
+    void Promise.all(projectIds.map((id) => library.listPhotos(id))).then((results) => {
+      const byPhoto = new Map<string, LibraryPhoto>();
+      for (const res of results) for (const photo of res.data ?? []) byPhoto.set(photo.id, photo);
+      setBookPages((prev) =>
+        prev.map((p) => {
+          if (p.kind !== "photo") return p;
+          const photo = byPhoto.get(p.photoId);
+          return photo ? { ...p, sheetVersions: sheetVersionsOf(photo) } : p;
+        }),
+      );
+    });
+  }
+
+  /** Prints another of a page's sheets: it becomes the photo's chosen version, as picking it in the studio would. */
+  async function pickSheetVersion(pageId: string, revisionId: string) {
+    const page = bookPages.find((p): p is BookWizardPhotoPage => p.kind === "photo" && p.id === pageId);
+    if (!page || versionSaving) return;
+    setVersionSaving({ pageId, revisionId });
+    try {
+      const res = await library.updatePhoto(page.photoId, { activeRevisionId: revisionId });
+      if (res.error) throw new Error(res.error.message);
+      const entry = await bookEntryFromLibraryPhoto(res.data!, page.sourceProjectId, page.sourceProjectName);
+      if (!("page" in entry)) throw new Error("That version can't be printed. Please pick another.");
+      // Keep how the customer set the page up, so the book they checked stays checked.
+      const next: BookWizardPhotoPage = {
+        ...entry.page,
+        rotation: page.rotation,
+        ...(page.mirrored ? { mirrored: true } : {}),
+        ...(page.fit ? { fit: page.fit } : {}),
+      };
+      setBookPages((prev) => prev.map((p) => (p.id === pageId ? next : p)));
+      setVersionPicked({ pageId, revisionId });
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "We couldn't switch that version. Please try again.");
+    } finally {
+      setVersionSaving(null);
+    }
+  }
+
   /** The book's pages as the server stores them, or null if one isn't saved to the library. */
   function pageManifest(): DigitalBookPage[] | null {
     const pages: DigitalBookPage[] = [];
@@ -1602,6 +1661,23 @@ export function V2BookOrderWizard({ onCartCreated }: { onCartCreated?: (cartId: 
                         <BookOpen className="h-4 w-4" aria-hidden />
                         Preview the book
                       </button>
+                      {versionChoices.length > 0 ? (
+                        <div className="mt-4 border-t border-gray-100 pt-4">
+                          <p className="text-xs leading-snug text-v2-muted">
+                            {versionChoices.length === 1
+                              ? "1 page has another version you could print."
+                              : `${versionChoices.length} pages have other versions you could print.`}
+                          </p>
+                          <button
+                            type="button"
+                            className="v2-btn-outline mt-2 w-full sm:w-auto"
+                            onClick={openVersions}
+                          >
+                            <Layers className="h-4 w-4" aria-hidden />
+                            Swap page versions
+                          </button>
+                        </div>
+                      ) : null}
                     </div>
 
                     <div className="v2-panel p-5 sm:p-6">
@@ -1806,6 +1882,16 @@ export function V2BookOrderWizard({ onCartCreated }: { onCartCreated?: (cartId: 
 
       {flipOpen ? (
         <BookFlipThroughModal pages={plan.allPages} binding={binding} onClose={() => setFlipOpen(false)} />
+      ) : null}
+
+      {versionsOpen && versionChoices.length > 0 ? (
+        <BookSheetVersionsModal
+          choices={versionChoices}
+          saving={versionSaving}
+          justPicked={versionPicked}
+          onPick={(pageId, revisionId) => void pickSheetVersion(pageId, revisionId)}
+          onClose={() => setVersionsOpen(false)}
+        />
       ) : null}
 
       {addCreditShortfall != null ? (
