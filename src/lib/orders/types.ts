@@ -86,6 +86,12 @@ export type BookOrderSummary = {
    * 0 when no code is involved.
    */
   coveredCents: number;
+  /** The total's parts as charged: the book (printing), shipping and tax. Null before pricing. */
+  printCents: number | null;
+  shippingCents: number | null;
+  taxCents: number | null;
+  /** What the wallet paid when the order was placed; null until paid. */
+  walletPaidCents: number | null;
   paymentMethod: BookPaymentMethod | null;
   estimatedDeliveryMin: string | null;
   estimatedDeliveryMax: string | null;
@@ -143,6 +149,10 @@ export type BookOrderDetail = BookOrderSummary & {
   luluPrintJobId: number | null;
   canceledAt: string | null;
   cancelReason: string | null;
+  /** The album the book was made from, when it still exists. */
+  projectId: string | null;
+  /** Canceled by an admin so the customer can change the book and order it again. */
+  reopenedForEdits: boolean;
   timeline: FulfillmentStep[];
   events: BookOrderEvent[];
   deliveryExpectation: string | null;

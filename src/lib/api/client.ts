@@ -809,6 +809,17 @@ export function adminCancelOrder(orderId: string, reason: string): Promise<ApiRe
   });
 }
 
+/**
+ * Admin: reopen a paid print order for edits. Cancels the Lulu job, refunds the wallet part,
+ * releases any package or code that paid for it, and logs it on the order's history.
+ */
+export function adminReopenOrderForEdits(orderId: string, note: string): Promise<ApiResult<CancelOrderData>> {
+  return request<CancelOrderData>(`/admin/orders/${orderId}/reopen`, {
+    method: "POST",
+    body: JSON.stringify({ note }),
+  });
+}
+
 export function adminListAllOrders(status?: string): Promise<ApiResult<AdminUserOrderSummary[]>> {
   const qs = status ? `?status=${encodeURIComponent(status)}` : "";
   return request<AdminUserOrderSummary[]>(`/admin/orders${qs}`);

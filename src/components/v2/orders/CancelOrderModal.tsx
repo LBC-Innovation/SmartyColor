@@ -1,10 +1,12 @@
 "use client";
 
 import { useState } from "react";
-import { Clock, Loader2, Mail, PackageX, Printer, Wallet } from "lucide-react";
+import { Clock, Loader2, Mail, PackageX, Printer } from "lucide-react";
 import { V2Modal, V2ModalActions, V2ModalBody } from "@/components/v2/ui/V2Modal";
 import * as api from "@/lib/api/client";
-import { formatCredits } from "@/lib/credits/money";
+import { RefundLedger, type CancelLedger } from "@/components/v2/orders/RefundLedger";
+
+export { cancelLedgerFor } from "@/components/v2/orders/RefundLedger";
 import {
   formatCancelDeadline,
   formatCountdown,
@@ -14,8 +16,8 @@ import {
 type Props = {
   orderId: string;
   title: string | null;
-  /** What the order charged; returned to the wallet. */
-  totalCents: number | null;
+  /** What was paid and where it goes back; null for an unpaid order. */
+  ledger: CancelLedger | null;
   /** When Lulu's production delay runs out, if known. */
   deadline?: string | null;
   /** Admin cancels go through the admin endpoint and talk about "the customer". */
@@ -29,7 +31,7 @@ type Props = {
 export function CancelOrderModal({
   orderId,
   title,
-  totalCents,
+  ledger,
   deadline,
   mode = "customer",
   customerLabel,
@@ -40,7 +42,6 @@ export function CancelOrderModal({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const admin = mode === "admin";
-  const amount = totalCents != null && totalCents > 0 ? formatCredits(totalCents) : null;
   const bookName = title?.trim() || "this book";
   const reasonId = `cancel-reason-${orderId}`;
   const { remainingMs, expired } = useCancelCountdown(deadline);
@@ -78,14 +79,6 @@ export function CancelOrderModal({
             <span>We stop the print job, so the book won&apos;t be printed or shipped.</span>
           </li>
           <li className="flex gap-3">
-            <Wallet className="mt-1 h-5 w-5 shrink-0 text-v2-primary" aria-hidden />
-            <span>
-              {amount
-                ? `${amount} goes back to ${admin ? "the customer's" : "your"} Colorful Memories wallet right away.`
-                : `Anything ${admin ? "the customer" : "you"} paid goes back to the wallet right away.`}
-            </span>
-          </li>
-          <li className="flex gap-3">
             <Mail className="mt-1 h-5 w-5 shrink-0 text-v2-primary" aria-hidden />
             <span>
               {admin ? "The customer gets" : "You'll get"} an email confirming the cancellation. The book project
@@ -93,6 +86,7 @@ export function CancelOrderModal({
             </span>
           </li>
         </ul>
+        {ledger ? <RefundLedger ledger={ledger} admin={admin} /> : null}
         {deadline && closed ? (
           <p className="rounded-2xl bg-v2-bg-subtle px-4 py-3 text-base leading-relaxed text-v2-ink ring-1 ring-gray-200">
             The cancel window closed at {formatCancelDeadline(deadline)}, when your book went into production. It

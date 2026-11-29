@@ -12,7 +12,7 @@ import { STUDIO_PATH } from "@/lib/v2/guestSession";
 import { V2StudioFrame } from "@/components/v2/V2Chrome";
 import { V2OrderStatusBadge } from "@/components/v2/orders/V2OrderStatusBadge";
 import { V2OrderThumb } from "@/components/v2/orders/V2OrderThumb";
-import { CancelOrderModal } from "@/components/v2/orders/CancelOrderModal";
+import { CancelOrderModal, cancelLedgerFor } from "@/components/v2/orders/CancelOrderModal";
 import { useAuth } from "@/context/AuthContext";
 import * as api from "@/lib/api/client";
 import { formatDeliveryExpectation } from "@/lib/orders/fulfillmentTimeline";
@@ -243,7 +243,7 @@ export function V2MyOrdersStudio() {
         <CancelOrderModal
           orderId={cancelling.id}
           title={cancelling.projectTitle}
-          totalCents={cancelling.totalCents != null ? cancelling.totalCents - cancelling.coveredCents : null}
+          ledger={cancelLedgerFor(cancelling)}
           deadline={cancelling.cancelDeadline}
           onClose={() => setCancelling(null)}
           onCanceled={(result) => {

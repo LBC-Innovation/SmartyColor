@@ -25,6 +25,7 @@ const ACTIVITY_TONE: Record<string, HistoryTone> = {
   digital_book_ordered: "good",
   book_package: "good",
   order_canceled: "warn",
+  order_reopened: "warn",
   credit_removed: "warn",
   album_deleted: "warn",
   photo_deleted: "warn",
