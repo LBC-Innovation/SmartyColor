@@ -22,6 +22,7 @@ export default function robots(): MetadataRoute.Robots {
         "/admin",
         "/api/",
         "/p/",
+        "/answers/",
         "/sign-in",
         "/sign-up",
         "/forgot-password",

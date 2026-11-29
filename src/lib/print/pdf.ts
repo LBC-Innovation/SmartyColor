@@ -28,7 +28,8 @@ import {
 } from "@/lib/print/pageLayout";
 import { splitBase64DataUrl } from "@/lib/photo/dataUrlBlob";
 import type { PrintPrefs } from "@/lib/print/settings";
-import { embedNoteFont } from "@/lib/print/fonts/load";
+import { embedNoteFont, embedStorybookFonts } from "@/lib/print/fonts/load";
+import { layoutSeekFrontPage } from "@/lib/seek/frontLayout";
 
 /**
  * A grayscale picture already compressed for the PDF: rows of `bitsPerComponent`
@@ -222,6 +223,93 @@ function drawNotePage(pdf: PDFDocument, page: PdfNotePage, font: PDFFont, box?: 
   });
 }
 
+/** One item on a Seek & Find front page: its picture (line art, gray), name, and how many are hidden. */
+export type PdfSeekItem = { name: string; count: number; image: PdfGrayImage | null };
+
+export type PdfSeekPage = {
+  pageKind: "seek";
+  printPrefs: PrintPrefs;
+  title: string;
+  instruction: string;
+  items: PdfSeekItem[];
+  /** QR modules (true = dark). Null until the order has an answer key: the checkout preview shows a placeholder. */
+  qr: boolean[][] | null;
+  qrCaption: string;
+  /** "Page 1 of 2" when the items spill onto more than one front page. */
+  pageLabel: string | null;
+};
+
+/** Keep only characters the font can draw, so an odd title never fails the whole book. */
+function drawableText(text: string, font: PDFFont): string {
+  const drawable = new Set(font.getCharacterSet());
+  return Array.from(text)
+    .filter((ch) => drawable.has(ch.codePointAt(0)!))
+    .join("")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+/**
+ * A Seek & Find front page, drawn as vector shapes and embedded fonts so it prints crisp and the
+ * printer finds every font inside the file. The layout is shared with the checkout preview.
+ */
+function drawSeekPage(
+  pdf: PDFDocument,
+  page: PdfSeekPage,
+  fonts: { regular: PDFFont; bold: PDFFont },
+  box?: LayoutBox,
+  bleed = 0,
+) {
+  const [width, height] = paperSizePt(page.printPrefs);
+  const pageHeight = height + bleed * 2;
+  const pdfPage = pdf.addPage([width + bleed * 2, pageHeight]);
+  const area = box ?? printableBox(width, height);
+  const black = rgb(0, 0, 0);
+  const ops = layoutSeekFrontPage({
+    area: { x: area.x + bleed, y: area.y + bleed, width: area.width, height: area.height },
+    title: page.title,
+    instruction: page.instruction,
+    items: page.items.map((item) => ({
+      name: item.name,
+      count: item.count,
+      aspect: item.image ? item.image.width / item.image.height : null,
+    })),
+    qr: page.qr,
+    qrCaption: page.qrCaption,
+    pageLabel: page.pageLabel,
+    measure: (text, font, size) => fonts[font].widthOfTextAtSize(text, size),
+    sanitize: (text, font) => drawableText(text, fonts[font]),
+  });
+  // Page coordinates run bottom-up; the layout runs top-down.
+  const flip = (y: number) => pageHeight - y;
+  for (const op of ops) {
+    if (op.op === "text") {
+      pdfPage.drawText(op.text, { x: op.x, y: flip(op.baseline), size: op.size, font: fonts[op.font], color: black });
+    } else if (op.op === "line") {
+      pdfPage.drawLine({ start: { x: op.x1, y: flip(op.y1) }, end: { x: op.x2, y: flip(op.y2) }, thickness: op.width, color: black });
+    } else if (op.op === "rect") {
+      pdfPage.drawRectangle({
+        x: op.x,
+        y: flip(op.y + op.height),
+        width: op.width,
+        height: op.height,
+        ...(op.mode === "fill"
+          ? { color: black }
+          : { borderColor: black, borderWidth: op.lineWidth ?? 1, ...(op.dash ? { borderDashArray: [...op.dash] } : {}) }),
+      });
+    } else {
+      const image = page.items[op.item].image;
+      if (!image) continue;
+      drawEmbeddedImage(pdfPage, embedGrayImage(pdf, image), {
+        x: op.x,
+        y: flip(op.y + op.height),
+        width: op.width,
+        height: op.height,
+      });
+    }
+  }
+}
+
 export async function sheetToPdf(
   imageDataUrl: string,
   prefs: PrintPrefs,
@@ -254,7 +342,7 @@ export type PdfNotePage = {
 };
 
 export async function sheetsToPdf(
-  pages: Array<PdfSheetPage | PdfBlankPage | PdfNotePage>,
+  pages: Array<PdfSheetPage | PdfBlankPage | PdfNotePage | PdfSeekPage>,
   options: {
     /** Bound books: extra inside margin (inches) on the spine side of every framed page. */
     gutterIn?: number;
@@ -271,8 +359,13 @@ export async function sheetsToPdf(
   const noteFont = pages.some((p) => "pageKind" in p && p.pageKind === "note")
     ? await embedNoteFont(pdf)
     : null;
+  const seekFonts = pages.some((p) => "pageKind" in p && p.pageKind === "seek") ? await embedStorybookFonts(pdf) : null;
   for (const [index, page] of pages.entries()) {
     const box = gutter > 0 ? bookPageBox(...paperSizePt(page.printPrefs), index + 1, gutter) : undefined;
+    if ("pageKind" in page && page.pageKind === "seek") {
+      drawSeekPage(pdf, page, seekFonts!, box, bleed);
+      continue;
+    }
     if ("pageKind" in page && page.pageKind === "note") {
       drawNotePage(pdf, page, noteFont!, box, bleed);
       continue;

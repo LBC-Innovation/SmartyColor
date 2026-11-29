@@ -38,6 +38,9 @@ const OPERATION_LABEL: Record<string, string> = {
   refine: "refining a page",
   storybookPhotoChat: "the photo chat",
   storybookGenerate: "writing the story",
+  seekLibraryGenerate: "drawing a Seek & Find item",
+  seekVerify: "checking Seek & Find items",
+  seekRetry: "redrawing a Seek & Find page",
 };
 
 const ERROR_KIND_LABEL: Record<string, string> = {

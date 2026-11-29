@@ -81,7 +81,7 @@ export function useSheetGeneration({
   onGuestLimit: (scope: GuestLimitScope, kind: "page" | "edit") => void;
 }) {
   const toast = useV2Toast();
-  const { photosRef, mutatePhotos, updatePhoto } = useV2Studio();
+  const { photosRef, mutatePhotos, updatePhoto, lockProjectSeek } = useV2Studio();
   const [editMessages, setEditMessages] = useState<SheetEditMessage[]>([]);
 
   const setGenerating = useCallback(
@@ -182,6 +182,8 @@ export function useSheetGeneration({
           ),
         );
       }
+      // The first page of an album fixes its Seek & Find difficulty (the server locks it too).
+      if (photo.remote) lockProjectSeek(photo.remote.projectId);
       trackPageGenerated(Boolean(photo.remote));
       return { kind: "success" };
     } catch (err) {

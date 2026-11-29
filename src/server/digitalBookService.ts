@@ -8,12 +8,20 @@ import {
   sheetsToPdf,
   type PdfBlankPage,
   type PdfNotePage,
+  type PdfSeekPage,
   type PdfSheetImage,
   type PdfSheetPage,
 } from "@/lib/print/pdf";
 import { defaultPrintPrefs, type PrintPrefs } from "@/lib/print/settings";
 import { getSupabaseAdmin } from "@/lib/supabase/service";
 import { revisionDataUrlById } from "@/server/libraryImages";
+import { createOrGetAnswerKey, newAnswerKeyToken, prepareSeekForOrder } from "@/server/seekAnswerKeysService";
+import {
+  SeekFrontError,
+  renderSeekFrontPages,
+  seekFrontItemsForPages,
+  type SeekFrontPlan,
+} from "@/server/seekFrontPageService";
 import { chargeableCents } from "@/server/pricingService";
 import { getObjectBytes, putObject, removeObjects } from "@/server/storage/libraryFiles";
 
@@ -60,6 +68,13 @@ export function parsePages(input: unknown, maxPages = DIGITAL_FORMAT.maxPages): 
       const text = normalizeGiftNote(p.text);
       if (!text || pages.length > 0) return null;
       pages.push({ kind: "note", text });
+    } else if (p.kind === "seek") {
+      // Front pages carry no content (the server builds them), only their place: after the gift
+      // note and ahead of every picture, numbered 1, 2, 3 in order.
+      const seekSoFar = pages.filter((page) => page.kind === "seek").length;
+      const leading = pages.every((page) => page.kind === "note" || page.kind === "seek" || (page.kind === "blank" && page.back === true));
+      if (p.index !== seekSoFar + 1 || !leading) return null;
+      pages.push({ kind: "seek", index: seekSoFar + 1 });
     } else if (p.kind === "photo") {
       if (typeof p.revisionId !== "string" || !p.revisionId) return null;
       const rotation = typeof p.rotation === "number" ? p.rotation : 0;
@@ -85,11 +100,42 @@ export async function buildPdf(
   options: {
     gutterIn?: number;
     bleedIn?: number;
+    /**
+     * Seek & Find front pages: the list they show and the QR address (null draws a placeholder).
+     * Without it, a book's front pages are worked out here from its own pages.
+     */
+    seek?: { plan: SeekFrontPlan; qrUrl: string | null } | null;
     /** Re-encode a sheet for the page it sits on (print orders resample it to print resolution). */
     prepareSheet?: (dataUrl: string, page: PhotoBookPage) => Promise<PdfSheetImage>;
   } = {},
 ): Promise<ApiResult<Uint8Array>> {
   // A sheet is prepared for its placement, so the same sheet turned or fitted differently is a new entry.
+  const seekPageCount = pages.filter((page) => page.kind === "seek").length;
+  let seekPages: PdfSeekPage[] = [];
+  if (seekPageCount > 0) {
+    let plan = options.seek?.plan;
+    if (!plan) {
+      const planned = await seekFrontItemsForPages(userId, pages);
+      if (planned.error) return { data: null, error: planned.error };
+      plan = planned.data!;
+    }
+    if (plan.frontPageCount !== seekPageCount) {
+      return {
+        data: null,
+        error: {
+          message: "The Seek & Find list for this book has changed. Please review your book again.",
+          code: "SEEK_PAGES_CHANGED",
+        },
+      };
+    }
+    try {
+      seekPages = await renderSeekFrontPages({ title: plan.title, items: plan.items, qrUrl: options.seek?.qrUrl ?? null });
+    } catch (e) {
+      if (e instanceof SeekFrontError) return { data: null, error: { message: e.message, code: e.code } };
+      return { data: null, error: { message: "The Seek & Find front page couldn't be prepared." } };
+    }
+  }
+
   const sheetKey = (page: PhotoBookPage) => `${page.revisionId}:${page.rotation % 180}:${page.fit ?? "framed"}`;
   const unique = new Map<string, PhotoBookPage>();
   for (const page of pages) {
@@ -121,18 +167,20 @@ export async function buildPdf(
   if (failed?.error) return { data: null, error: failed.error };
   const images = new Map(prepared.map((r) => r.data!));
 
-  const sheets: Array<PdfSheetPage | PdfBlankPage | PdfNotePage> = pages.map((page) =>
+  const sheets: Array<PdfSheetPage | PdfBlankPage | PdfNotePage | PdfSeekPage> = pages.map((page) =>
     page.kind === "blank"
       ? { pageKind: page.variant === "lined" ? "lined" : "blank", printPrefs: BOOK_PREFS }
       : page.kind === "note"
         ? { pageKind: "note", text: page.text, printPrefs: BOOK_PREFS }
-        : {
-            image: images.get(sheetKey(page))!,
-            printPrefs: BOOK_PREFS,
-            rotation: page.rotation,
-            mirrored: page.mirrored,
-            fit: page.fit,
-          },
+        : page.kind === "seek"
+          ? seekPages[page.index - 1]
+          : {
+              image: images.get(sheetKey(page))!,
+              printPrefs: BOOK_PREFS,
+              rotation: page.rotation,
+              mirrored: page.mirrored,
+              fit: page.fit,
+            },
   );
   try {
     return { data: await sheetsToPdf(sheets, { gutterIn: options.gutterIn, bleedIn: options.bleedIn }), error: null };
@@ -177,10 +225,16 @@ export async function createDigitalBookOrder(input: {
     };
   }
 
-  const built = await buildPdf(input.userId, pages);
+  // The order id and the answer-key token are chosen first: the QR code on the front page needs
+  // the token, and the key itself is stored once the order exists.
+  const orderId = crypto.randomUUID();
+  const seekToken = newAnswerKeyToken();
+  const seek = await prepareSeekForOrder({ userId: input.userId, orderId, pages, token: seekToken });
+  if (seek.error) return { data: null, error: seek.error };
+
+  const built = await buildPdf(input.userId, pages, { seek: seek.data });
   if (built.error) return { data: null, error: built.error };
 
-  const orderId = crypto.randomUUID();
   const path = pdfPath(input.userId, orderId);
   let storedPath: string | null = null;
   try {
@@ -215,6 +269,30 @@ export async function createDigitalBookOrder(input: {
       };
     }
     return { data: null, error: { message: error.message } };
+  }
+
+  if (seek.data) {
+    // The printed QR code points at this token. A miss is retried; if it still fails, the stored PDF
+    // (which carries a QR code with no key behind it) is dropped so the next download rebuilds the
+    // book with a working key.
+    let keyError: string | null = null;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      if (attempt > 0) await new Promise((resolve) => setTimeout(resolve, 400 * attempt));
+      const key = await createOrGetAnswerKey({ orderId, userId: input.userId, pages, plan: seek.data.plan, token: seekToken });
+      keyError = key.error ? key.error.message : null;
+      if (!keyError) break;
+    }
+    if (keyError) {
+      log("error", "Seek answer key could not be stored", { userId: input.userId, orderId, error: keyError });
+      if (storedPath) {
+        const { error: clearError } = await db.from("book_orders").update({ digital_pdf_path: null }).eq("id", orderId);
+        if (clearError) {
+          log("error", "Digital PDF without an answer key could not be unlinked", { userId: input.userId, orderId, error: clearError.message });
+        } else {
+          await removeObjects([storedPath], { actorId: input.userId, source: "cleanup" }).catch(() => undefined);
+        }
+      }
+    }
   }
 
   log("info", "Digital book ordered", { userId: input.userId, orderId, pageCount: pages.length });
@@ -257,7 +335,9 @@ export async function getDigitalOrderPdf(
 
   const pages = parsePages(data.digital_pages);
   if (!pages) return { data: null, error: { message: "This order has no saved pages." } };
-  const built = await buildPdf(userId, pages);
+  const seek = await prepareSeekForOrder({ userId, orderId, pages });
+  if (seek.error) return { data: null, error: seek.error };
+  const built = await buildPdf(userId, pages, { seek: seek.data });
   if (built.error) return { data: null, error: built.error };
   return { data: { bytes: built.data!, title }, error: null };
 }

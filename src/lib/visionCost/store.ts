@@ -2,7 +2,7 @@ import "server-only";
 import { getSupabaseAdmin, getSupabaseAuth } from "@/lib/supabase/service";
 import { supabaseServiceConfigured } from "@/lib/supabase/authServerConfig";
 import type { VisionErrorEvent, VisionUsageEvent } from "@/lib/visionCost/types";
-import type { VisionGuest } from "@/lib/visionCost/context";
+import { currentVisionFeature, type VisionGuest } from "@/lib/visionCost/context";
 
 /**
  * Durable copy of vision usage/errors. The in-memory session is per server
@@ -60,7 +60,16 @@ export async function persistUsageEvent(
     rate_source: event.rateSource ?? null,
     instance_id: INSTANCE_ID,
   };
-  let { error } = await getSupabaseAdmin().from("vision_usage_events").insert({ ...row, ...guestColumns });
+  // Migration 0054: which feature (and album) the call was for, so per-book cost can be measured.
+  const tag = currentVisionFeature();
+  const featureColumns = tag ? { feature: tag.feature, project_id: tag.projectId } : {};
+  let { error } = await getSupabaseAdmin()
+    .from("vision_usage_events")
+    .insert({ ...row, ...guestColumns, ...featureColumns });
+  // Before migration 0054 the feature columns don't exist; keep the cost untagged.
+  if (error && tag && /column|schema cache/i.test(error.message)) {
+    ({ error } = await getSupabaseAdmin().from("vision_usage_events").insert({ ...row, ...guestColumns }));
+  }
   const missingColumn = () => error && Object.keys(guestColumns).length > 0 && /column|schema cache/i.test(error.message);
   // Before migration 0036 the acquisition columns don't exist; keep the address, drop the source.
   if (missingColumn() && "acq_channel" in guestColumns) {

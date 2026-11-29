@@ -1,5 +1,6 @@
 "use client";
 
+import { SeekHiddenRow } from "@/components/v2/seek/SeekHiddenRow";
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import {
   BookMinus,
@@ -59,6 +60,8 @@ type Props = {
   editCostLabel: string | null;
   leftOut: boolean;
   canShare: boolean;
+  /** The album is a Seek & Find game: show what is hidden on this page. */
+  seekEnabled?: boolean;
   onClose: () => void;
   onPrev: (() => void) | null;
   onNext: (() => void) | null;
@@ -469,6 +472,9 @@ export function PageEditorModal(props: Props) {
                 onSelect={props.onSelectRevision}
                 disabled={busy}
               />
+            ) : null}
+            {props.seekEnabled && pageVersion && photo.seekItemIds && photo.seekItemIds.length > 0 ? (
+              <SeekHiddenRow itemIds={photo.seekItemIds} check={photo.seekChecks?.[pageVersion.id] ?? null} />
             ) : null}
           </div>
 

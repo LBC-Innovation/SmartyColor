@@ -62,6 +62,7 @@ import { unitPriceCents } from "@/lib/credits/pricing";
 import type { AlbumPurchaseCode } from "@/lib/purchaseCodes/types";
 import { usePriceList } from "@/lib/pricing/usePriceList";
 import { track, trackBookStarted, trackPurchaseOnce } from "@/lib/track";
+import { useSeekFront } from "@/components/v2/book-order/useSeekFront";
 
 /** Extra fields the studio keeps with a saved cart. The server stores `state` as it is. */
 type StudioCartState = BookCartState & {
@@ -105,7 +106,9 @@ export function proofPageKey(page: BookWizardPage): string {
     ? JSON.stringify([page.id, page.revisionId ?? page.imageDataUrl.slice(-64), page.rotation, page.mirrored === true, page.fit])
     : page.kind === "blank"
       ? JSON.stringify([page.id, page.variant ?? "plain"])
-      : JSON.stringify(["note", page.text]);
+      : page.kind === "seek"
+        ? JSON.stringify(["seek", page.index, page.previewUrl?.slice(-64) ?? ""])
+        : JSON.stringify(["note", page.text]);
 }
 
 /**
@@ -121,6 +124,7 @@ export function useBookOrder({
   cartParam,
   onRestoreProject,
   purchaseCode = null,
+  seekEnabled = false,
 }: {
   /** Pages in the book, in gallery order. */
   pages: BookWizardPhotoPage[];
@@ -135,6 +139,8 @@ export function useBookOrder({
   onRestoreProject?: (projectId: string) => void;
   /** The album's purchase code: it pays for its included book, the customer for anything more. */
   purchaseCode?: AlbumPurchaseCode | null;
+  /** The album is a Seek & Find book: its front page(s) go first and count toward the page total. */
+  seekEnabled?: boolean;
 }) {
   const router = useRouter();
   const { user, loading: authLoading, refreshUser } = useAuth();
@@ -162,7 +168,12 @@ export function useBookOrder({
   const [blankBacks, setBlankBacks] = useState(BLANK_BACKS_DEFAULT);
   // The backs can be ruled for journaling or notes instead of left empty; same sheets, same price.
   const [linedBacks, setLinedBacks] = useState(false);
-  const contentCount = photoPages.length;
+  // A Seek & Find book's front pages list only items found on the versions being printed, so the
+  // server works them out; they count toward the format fit and price from the start.
+  const seekFront = useSeekFront({ enabled: seekEnabled, pages: photoPages });
+  const seekPages = seekFront.seekPages;
+  const contentPages = useMemo<BookWizardPage[]>(() => [...seekPages, ...photoPages], [seekPages, photoPages]);
+  const contentCount = contentPages.length;
   const recommendedFormat = bestFitFormat(contentCount, blankBacks);
   const bindingId: BookFormatId = chosenBindingId ?? recommendedFormat;
   const isDigital = isDigitalFormat(bindingId);
@@ -284,8 +295,8 @@ export function useBookOrder({
     [giftNoteText, giftNoteFits],
   );
   const plannedPages = useMemo<BookWizardPage[]>(
-    () => (giftNotePage ? [giftNotePage, ...photoPages] : photoPages),
-    [giftNotePage, photoPages],
+    () => (giftNotePage ? [giftNotePage, ...contentPages] : contentPages),
+    [giftNotePage, contentPages],
   );
   // Filler pages the book needs are blank unless the customer makes one a lined (writing) page.
   const [blankChoices, setBlankChoices] = useState<Record<string, "plain" | "lined">>({});
@@ -462,11 +473,11 @@ export function useBookOrder({
   const formatPlans = useMemo(() => {
     const plans = {} as Record<BookBindingId, { totalPages: number; frontCount: number }>;
     for (const id of PRINT_BINDING_IDS) {
-      const { totalPages, frontCount } = computeBookPagePlan(photoPages, withBlankBacks(BOOK_BINDINGS[id], blankBacks));
+      const { totalPages, frontCount } = computeBookPagePlan(contentPages, withBlankBacks(BOOK_BINDINGS[id], blankBacks));
       plans[id] = { totalPages, frontCount };
     }
     return plans;
-  }, [photoPages, blankBacks]);
+  }, [contentPages, blankBacks]);
   const formatPageCounts = useMemo(() => {
     const counts = {} as Record<BookBindingId, number>;
     for (const id of PRINT_BINDING_IDS) counts[id] = formatPlans[id].totalPages;
@@ -854,6 +865,10 @@ export function useBookOrder({
         pages.push({ kind: "note", text: page.text });
         continue;
       }
+      if (page.kind === "seek") {
+        pages.push({ kind: "seek", index: page.index });
+        continue;
+      }
       if (!page.revisionId) return null;
       pages.push({
         kind: "photo",
@@ -871,6 +886,17 @@ export function useBookOrder({
     return typed || user?.email || null;
   }
 
+  /**
+   * The server found the book's Seek & Find list different from the one shown: look again and ask
+   * the customer to check it. True when `error` was that case.
+   */
+  function handleSeekChanged(error: { code?: string }): boolean {
+    if (error.code !== "SEEK_PAGES_CHANGED") return false;
+    seekFront.refresh();
+    setError("Your Seek & Find page just changed. Take a look and place the order again.");
+    return true;
+  }
+
   async function placeDigitalOrder(): Promise<boolean> {
     const pages = pageManifest();
     if (!pages) {
@@ -880,7 +906,7 @@ export function useBookOrder({
     }
     const created = await api.createDigitalBookOrder({ projectTitle: coverTitle, pages });
     if (api.isError(created)) {
-      setError(created.error.message);
+      if (!handleSeekChanged(created.error)) setError(created.error.message);
       setPlacing(false);
       if (created.error.code === "INSUFFICIENT_CREDITS") void refreshUser();
       return false;
@@ -904,6 +930,14 @@ export function useBookOrder({
   async function placeOrder(): Promise<boolean> {
     if (placing) return false;
     setError(null);
+    if (seekEnabled && !seekFront.settled) {
+      setError(
+        seekFront.failed
+          ? "We couldn't check your Seek & Find page. Please try again in a moment."
+          : "Your Seek & Find page is still being updated. Try again in a moment.",
+      );
+      return false;
+    }
     if (quoteCents != null) {
       track("checkout_started", {
         value: centsToValue(quoteCents),
@@ -1002,7 +1036,7 @@ export function useBookOrder({
       const confirmed = await api.confirmDraftBookOrder(orderId);
       if (api.isError(confirmed)) {
         setPlacing(false);
-        setError(confirmed.error.message);
+        if (!handleSeekChanged(confirmed.error)) setError(confirmed.error.message);
         return false;
       }
       awaitingRef.current = { orderId, key: placeKey };

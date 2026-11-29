@@ -67,7 +67,7 @@ const nOrNull = (v: number | string | null | undefined) => (v == null ? null : N
 
 const PHOTO_UPLOAD_SOURCES: FileEventSource[] = ["browser", "backfill"];
 const SHEET_SOURCES: FileEventSource[] = ["generated", "edited", "migration", "backfill", "server"];
-const KIND_ORDER: FileKind[] = ["photo", "sheet", "print_pdf", "cover", "digital_pdf", "thumbnail", "other"];
+const KIND_ORDER: FileKind[] = ["photo", "sheet", "print_pdf", "cover", "digital_pdf", "seek_item", "seek_answer", "thumbnail", "other"];
 
 function isMissingSchema(message: string): boolean {
   return /does not exist|could not find the function|schema cache/i.test(message);

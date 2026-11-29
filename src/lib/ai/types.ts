@@ -1,5 +1,6 @@
 import type {
   GeneratedPhoto,
+  PhotoSheetResult,
   PhotoColoringCorrectRequest,
   PhotoColoringGenerateRequest,
   PhotoPortraitRequest,
@@ -10,8 +11,8 @@ import type { GeneratedSheet } from "@/lib/session/types";
 export interface ColoringAI {
   refine(input: RefineRequest): Promise<FeedbackTurn>;
   generate(input: GenerateRequest): Promise<GeneratedSheet>;
-  photoToColoring(input: PhotoColoringGenerateRequest): Promise<GeneratedSheet>;
-  correctPhotoColoring(input: PhotoColoringCorrectRequest): Promise<GeneratedSheet>;
+  photoToColoring(input: PhotoColoringGenerateRequest): Promise<PhotoSheetResult>;
+  correctPhotoColoring(input: PhotoColoringCorrectRequest): Promise<PhotoSheetResult>;
   /** Recompose a landscape photo as a portrait one, keeping its people and content. */
   photoToPortrait(input: PhotoPortraitRequest): Promise<GeneratedPhoto>;
 }

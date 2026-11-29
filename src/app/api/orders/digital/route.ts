@@ -24,6 +24,7 @@ export async function POST(request: Request) {
   if (code === INSUFFICIENT_CREDITS_CODE) return jsonError(result.error!.message, 402, code);
   if (code === "INVALID_PAGES") return jsonError(result.error!.message, 400, code);
   if (code === "NOT_FOUND") return jsonError(result.error!.message, 404, code);
+  if (code === "SEEK_PAGES_CHANGED") return jsonError(result.error!.message, 409, code);
   if (result.data) {
     const { orderId } = result.data;
     await saveAttribution("book_orders", orderId, attributionFromRequest(request));

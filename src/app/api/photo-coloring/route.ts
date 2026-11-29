@@ -10,7 +10,17 @@ import { requireAuthRequest } from "@/lib/auth/routeHelpers";
 import { toPublicErrorMessage } from "@/lib/security/publicError";
 import { checkGuestUsage, guestLimitResponse } from "@/server/guestUsageGuard";
 import { photoDataUrlById, revisionDataUrlById } from "@/server/libraryImages";
-import { withVisionUser } from "@/lib/visionCost/context";
+import { withVisionFeature, withVisionUser } from "@/lib/visionCost/context";
+import { SEEK_COST_FEATURE, type SeekCheck, type SeekItemWithImage } from "@/lib/seek/types";
+import { getSeekItemsWithImagesAtPaths } from "@/server/seekItemsService";
+import {
+  ensurePhotoSeekItems,
+  getAlbumSeek,
+  lockAlbumSeek,
+  readLatestPhotoSeekCheck,
+  readRevisionSeekCheck,
+  SeekNotReadyError,
+} from "@/server/seekPagesService";
 import { startRequestTimer, type RequestTimer } from "@/server/requestTiming";
 import { addRevisionFromSheet, getAlbumDesignTheme, type RevisionMeta } from "@/server/libraryService";
 import { quoted, recordActivity } from "@/server/activityService";
@@ -30,7 +40,7 @@ import {
 } from "@/lib/session/photoTypes";
 import { withVisionRequest } from "@/server/visionAttribution";
 
-export const maxDuration = 120;
+export const maxDuration = 300;
 
 const SERVER_FAULT_MESSAGE =
   "Something broke on our side while working on this page. It isn't your photo or your request, and trying again right away probably won't help. Try again later, or let us know if it keeps happening.";
@@ -232,6 +242,7 @@ async function handleLibraryModeForUser(
   body: Extract<Body, { mode: "generate-library" | "correct-library" }>,
   timer: RequestTimer,
 ) {
+  const startedAt = Date.now();
   const kind: SheetUsageKind = body.mode === "generate-library" ? "generation" : "edit";
   let corrections: string[] = [];
   if (body.mode === "correct-library") {
@@ -267,7 +278,7 @@ async function handleLibraryModeForUser(
 
   const ai = createColoringAI();
 
-  let current;
+  let current: Awaited<ReturnType<typeof revisionDataUrlById>> | undefined;
   if (body.mode === "correct-library") {
     current = await revisionDataUrlById(userId, body.revisionId);
     timer.mark("loadSheet");
@@ -319,22 +330,55 @@ async function handleLibraryModeForUser(
   // new page (including a remake of one), and never an edit of an existing page.
   const designTheme = current ? null : await getAlbumDesignTheme(record.projectId);
 
-  const sheet = current
-    ? await ai.correctPhotoColoring({
-        photoDataUrl: source.dataUrl,
-        sheetDataUrl: current.data!.dataUrl,
-        corrections,
-        printPrefs: source.printPrefs,
-        image: source.image,
-        pageOrientation: sheetOrientation,
-      })
-    : await ai.photoToColoring({
-        photoDataUrl: source.dataUrl,
-        printPrefs: source.printPrefs,
-        image: source.image,
-        pageOrientation: sheetOrientation,
-        designTheme,
-      });
+  // Seek & Find: a game book hides library items on every page. The items are chosen once per
+  // photo (and the difficulty locks) here, before the model runs, and kept through remakes and edits.
+  const album = await getAlbumSeek(record.projectId);
+  const seekAlbum = album.difficulty !== null;
+  let seekItems: SeekItemWithImage[] = [];
+  if (seekAlbum) {
+    try {
+      const ids = await ensurePhotoSeekItems(userId, { id: record.id, projectId: record.projectId });
+      // Items are drawn as the page was made. A touch-up uses the drawings recorded on the version
+      // being edited; a remake uses each item's current approved drawing (the page's own drawing
+      // only stands in for an item that is waiting for review or was retired).
+      const check = body.mode === "correct-library"
+        ? await readRevisionSeekCheck(body.revisionId)
+        : ids.length > 0
+          ? await readLatestPhotoSeekCheck(record.id)
+          : null;
+      const paths = new Map<string, string | null | undefined>((check ?? []).map((entry) => [entry.itemId, entry.imagePath]));
+      seekItems = await getSeekItemsWithImagesAtPaths(ids, paths, { onlyIfNotApproved: !current });
+    } catch (error) {
+      // No approved items yet: the game cannot be offered. Nothing has run or been charged.
+      if (error instanceof SeekNotReadyError) return Response.json({ error: error.message }, { status: 503 });
+      throw error;
+    }
+    timer.mark("seekItems");
+  }
+
+  const draw = () =>
+    current
+      ? ai.correctPhotoColoring({
+          photoDataUrl: source.dataUrl,
+          sheetDataUrl: current.data!.dataUrl,
+          corrections,
+          printPrefs: source.printPrefs,
+          image: source.image,
+          pageOrientation: sheetOrientation,
+          seekItems,
+          seekStartedAt: startedAt,
+        })
+      : ai.photoToColoring({
+          photoDataUrl: source.dataUrl,
+          printPrefs: source.printPrefs,
+          image: source.image,
+          pageOrientation: sheetOrientation,
+          designTheme,
+          seekItems,
+          seekStartedAt: startedAt,
+        });
+  // Everything the game costs (the page, a redraw, the check) is tagged so a book's AI cost can be measured.
+  const sheet = seekAlbum ? await withVisionFeature(SEEK_COST_FEATURE, record.projectId, draw) : await draw();
 
   timer.mark("model");
 
@@ -371,9 +415,26 @@ async function handleLibraryModeForUser(
   }
   const charged = !charge.error;
 
+  // Seek & Find: the check goes in the same insert as the version, so the response carries it. An
+  // empty list marks a page with no items as checked.
+  const seekCheck: SeekCheck | undefined = seekAlbum
+    ? (sheet.seekCheck ??
+      seekItems.map((item) => ({
+        itemId: item.id,
+        found: false,
+        box: null,
+        method: "drawn" as const,
+        imagePath: item.storagePath,
+      })))
+    : undefined;
   let stored;
   try {
-    stored = await addRevisionFromSheet(userId, { id: record.id, projectId: record.projectId }, sheet, meta);
+    stored = await addRevisionFromSheet(
+      userId,
+      { id: record.id, projectId: record.projectId },
+      sheet,
+      seekCheck ? { ...meta, seekCheck } : meta,
+    );
     timer.mark("store");
   } catch (error) {
     if (charged) await refundSheetUsage(userId, record.id, kind, chargedCents, purchaseCodeId);
@@ -382,6 +443,15 @@ async function handleLibraryModeForUser(
   if (stored.error) {
     if (charged) await refundSheetUsage(userId, record.id, kind, chargedCents, purchaseCodeId);
     return Response.json({ error: stored.error.message }, { status: 500 });
+  }
+  // The first stored page locks the book's game choice (difficulty), game book or not. Done after
+  // the version is saved, so a failed first page leaves the choice open. Never loses the page.
+  if (!album.lockedAt) {
+    try {
+      await lockAlbumSeek(record.projectId);
+    } catch (error) {
+      console.error("[photo-coloring] could not lock the book's game choice", error);
+    }
   }
   // Charged sheets reach the history through their ledger entry; free ones have none.
   if (charged && chargedCents === 0) {

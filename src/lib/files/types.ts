@@ -1,6 +1,6 @@
 /** Types for the admin Files page (/admin/files) and the file_events log (migration 0035). */
 
-export type FileKind = "photo" | "sheet" | "thumbnail" | "cover" | "print_pdf" | "digital_pdf" | "other";
+export type FileKind = "photo" | "sheet" | "thumbnail" | "cover" | "print_pdf" | "digital_pdf" | "seek_item" | "seek_answer" | "other";
 
 export type FileEventSource =
   | "browser"

@@ -1,4 +1,5 @@
 import type { PrintPrefs } from "@/lib/print/settings";
+import type { SeekAlbumState, SeekCheck, SeekDifficulty } from "@/lib/seek/types";
 import type { PhotoCropRect, StoryChatMessage } from "@/lib/v2/storybookTypes";
 
 /** Wire shapes for the cloud library (signed-in users). Image bytes are never inline. */
@@ -24,6 +25,8 @@ export type LibraryProject = {
   previewUrls?: string[];
   /** The album's design theme: new pages are drawn in this world. Null or absent = none. */
   designTheme?: string | null;
+  /** Seek & Find game state; difficulty null = not a game book. */
+  seek?: SeekAlbumState;
   createdAt: string;
   updatedAt: string;
 };
@@ -64,6 +67,8 @@ export type LibraryRevision = {
   orientation: string | null;
   /** The photo version a sheet was drawn from; null means the uploaded photo. */
   sourceRevisionId: string | null;
+  /** Seek & Find: what the vision check found on this version; null when not checked. */
+  seekCheck: SeekCheck | null;
   createdAt: string;
   /** Short-lived read URL; refresh via /photos when it expires. */
   url: string;
@@ -94,6 +99,8 @@ export type LibraryPhoto = {
   /** AI edits already applied to this photo's sheet; the first few are free. */
   editCount: number;
   revisions: LibraryRevision[];
+  /** Seek & Find items hidden on this photo's page (library item ids). */
+  seekItemIds: string[];
   /** False for a contributor looking at someone else's photo. */
   canDelete: boolean;
   /** Short-lived read URL for the original. */
@@ -126,6 +133,10 @@ export type LibraryProjectPatch = Partial<{
   storyPhase: string | null;
   /** Owner only. Empty or null removes the theme. */
   designTheme: string | null;
+  /** Owner only. Null turns the game off. Rejected once the first page is generated. */
+  seekDifficulty: SeekDifficulty | null;
+  /** Owner only. The game's title on the front page; empty or null clears it. */
+  seekTitle: string | null;
 }>;
 
 /** What the client sends after it has PUT the original to the signed upload URL. */

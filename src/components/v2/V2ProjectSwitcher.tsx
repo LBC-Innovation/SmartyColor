@@ -34,6 +34,7 @@ export function V2ProjectSwitcher({ className }: { className?: string }) {
     renameProject,
     setProjectSharedCount,
     setProjectDesignTheme,
+    setProjectSeek,
   } = useV2Studio();
   const toast = useV2Toast();
   const router = useRouter();
@@ -175,6 +176,12 @@ export function V2ProjectSwitcher({ className }: { className?: string }) {
           albumName={themeTarget.name}
           theme={projects.find((p) => p.id === themeTarget.id)?.designTheme ?? null}
           onSaved={(theme) => setProjectDesignTheme(themeTarget.id, theme)}
+          seek={
+            projects.find((p) => p.id === themeTarget.id)?.role === "contributor"
+              ? null
+              : (projects.find((p) => p.id === themeTarget.id)?.seek ?? null)
+          }
+          onSeekSaved={(seek) => setProjectSeek(themeTarget.id, seek)}
           onClose={() => setThemeTarget(null)}
         />
       ) : null}

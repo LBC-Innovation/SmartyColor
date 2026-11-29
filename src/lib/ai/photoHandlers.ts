@@ -18,6 +18,9 @@ import {
 import type { ParsedPhoto } from "@/lib/ai/photoDataUrl";
 import { createImageGenerator, type ImageReference } from "@/lib/ai/image";
 import type { ColoringAI } from "@/lib/ai/types";
+import { verifySeekItems } from "@/lib/ai/seekVerify";
+import { compositeSeekItems } from "@/lib/seek/composite";
+import type { SeekCheck, SeekItemWithImage } from "@/lib/seek/types";
 import { toPhotoLineArtPng } from "@/lib/print/lineArt";
 import { defaultPrintPrefs, type PrintPrefs } from "@/lib/print/settings";
 import {
@@ -26,6 +29,7 @@ import {
   type PhotoColoringCorrectRequest,
   type PhotoColoringGenerateRequest,
   type PhotoImageSizeHint,
+  type PhotoSheetResult,
   type PhotoPortraitRequest,
   type ReframeTarget,
 } from "@/lib/session/photoTypes";
@@ -173,6 +177,104 @@ function pageCanvas(photoLayout: PhotoLayout, pageOrientation?: ReframeTarget): 
   return pageOrientation ? letterCanvas(pageOrientation) : letterCanvasFor(photoLayout);
 }
 
+/** The hidden items' reference images, captioned for the model; sent after the photo or current sheet. */
+async function seekReferences(items: SeekItemWithImage[]): Promise<ImageReference[]> {
+  return Promise.all(
+    items.map(async (item, i) => {
+      let base64 = item.base64;
+      let mediaType = item.mediaType;
+      try {
+        // The reference is a simple outline drawing; a modest size is plenty and cheaper to send.
+        const bytes = await sharp(Buffer.from(item.base64, "base64"))
+          .flatten({ background: "#ffffff" })
+          .resize({ width: 640, height: 640, fit: "inside", withoutEnlargement: true })
+          .png({ compressionLevel: 6 })
+          .toBuffer();
+        base64 = bytes.toString("base64");
+        mediaType = "image/png";
+      } catch {
+        /* send it as it is */
+      }
+      return {
+        base64,
+        mediaType,
+        caption: `HIDDEN ITEM #${i + 1} — ${item.name}: draw exactly this object, hidden in the scene.`,
+      };
+    }),
+  );
+}
+
+function seekPromptItems(items: SeekItemWithImage[] | undefined) {
+  return (items ?? []).map((item, i) => ({ index: i + 1, name: item.name }));
+}
+
+function sheetBase64(sheet: GeneratedSheet): string {
+  return sheet.imageDataUrl.slice(sheet.imageDataUrl.indexOf(",") + 1);
+}
+
+/** Past this much of the request's time, the Seek & Find redraw is skipped (the route allows 300s in all). */
+const SEEK_REDRAW_BUDGET_MS = 55_000;
+
+/**
+ * Seek & Find: check the finished page for its hidden items; if some are genuinely missing, redraw
+ * it once naming them (time permitting); whatever is still missing is pasted in from its reference
+ * drawing. The check runs on the cleaned-up line art (what is printed), and pasting happens last,
+ * after the line-art cleanup, so the pasted lines are not thinned or removed by it and stay crisp.
+ *
+ * A check that could not run (API error, safety block, unreadable answer) is tried once more; if it
+ * still cannot run nothing is known about the page, so the expensive redraw is skipped and every
+ * item is pasted in. A duplicate of an item is better than a missing one.
+ */
+async function ensureSeekItems(
+  items: SeekItemWithImage[],
+  first: GeneratedSheet,
+  redraw: (followUp: string) => Promise<GeneratedSheet>,
+  startedAt: number,
+): Promise<{ sheet: GeneratedSheet; check: SeekCheck }> {
+  let sheet = first;
+  let verified = await verifySeekItems({ sheetBase64: sheetBase64(sheet), items });
+  if (!verified.ok) verified = await verifySeekItems({ sheetBase64: sheetBase64(sheet), items });
+  let check = verified.entries;
+  let missing = check.filter((entry) => !entry.found).length;
+
+  if (verified.ok && missing > 0 && Date.now() - startedAt <= SEEK_REDRAW_BUDGET_MS) {
+    const names = items
+      .map((item, i) => ({ item, i }))
+      .filter(({ i }) => !check[i]?.found)
+      .map(({ item, i }) => `HIDDEN ITEM #${i + 1} (${item.name})`)
+      .join(", ");
+    try {
+      const retried = await redraw(
+        `CORRECTION: the previous attempt left out or mis-drew these hidden items: ${names}. Draw the whole page again, with EVERY hidden item present, each looking exactly like its HIDDEN ITEM reference image, fully visible, outlined, white inside, never solid black. Keep everything else the same.`,
+      );
+      const retryCheck = await verifySeekItems({ sheetBase64: sheetBase64(retried), items });
+      // An unreadable check of the redraw proves nothing about it: keep the first drawing.
+      if (retryCheck.ok) {
+        const retryMissing = retryCheck.entries.filter((entry) => !entry.found).length;
+        if (retryMissing <= missing) {
+          sheet = retried;
+          check = retryCheck.entries;
+          missing = retryMissing;
+        }
+      }
+    } catch {
+      /* keep the first drawing; the missing items are pasted in below */
+    }
+  }
+
+  if (missing > 0) {
+    const gaps = items.filter((_, i) => !check[i]?.found);
+    const pasted = await compositeSeekItems({ sheetBase64: sheetBase64(sheet), items: gaps });
+    const byId = new Map(pasted.entries.map((entry) => [entry.itemId, entry]));
+    check = check.map((entry) => byId.get(entry.itemId) ?? entry);
+    sheet = { ...sheet, imageDataUrl: `data:image/png;base64,${pasted.base64}`, mimeType: "image/png" };
+  }
+  // Record the drawing each item was made with, so touch-ups, front pages and answer keys keep it.
+  const pathById = new Map(items.map((item) => [item.id, item.storagePath]));
+  check = check.map((entry) => ({ ...entry, imagePath: pathById.get(entry.itemId) ?? null }));
+  return { sheet, check };
+}
+
 async function drawFromReferences(
   operation: VisionCostOperation,
   prompt: string,
@@ -181,26 +283,52 @@ async function drawFromReferences(
   showTitle: boolean,
   /** Sheet being edited; the result is matched to its stroke weight. */
   weightReferenceBase64?: string,
-): Promise<GeneratedSheet> {
+  /** Seek & Find items to hide on the page; their references are appended and the result is checked. */
+  seekItems?: SeekItemWithImage[],
+  /** When the request started; the Seek & Find redraw is skipped once too much time has gone. */
+  startedAt: number = Date.now(),
+): Promise<PhotoSheetResult> {
   const images = createImageGenerator();
-  const request = { operation, prompt, references, layout, purpose: "lineArt" as const };
+  const allReferences = seekItems?.length ? [...references, ...(await seekReferences(seekItems))] : references;
+  const request = { operation, prompt, references: allReferences, layout, purpose: "lineArt" as const };
 
-  let file = await images.generate(request);
+  const draw = async (
+    extra: Partial<typeof request> & { followUps?: string[] } = {},
+    /** The Seek & Find redraw skips the wrong-way-round retry: it is fitted instead, to save time. */
+    skipLayoutRetry = false,
+  ) => {
+    const attempt = { ...request, ...extra };
+    let file = await images.generate(attempt);
 
-  // The model sometimes ignores the requested aspect ratio. Check, retry once
-  // with a firm correction, then fit onto the right canvas as a last resort.
-  if (await isWrongWayRound(file, layout)) {
-    try {
-      file = await images.generate({ ...request, followUps: [photoLayoutRetryNote(layout)] });
-    } catch {
-      /* keep the first image; it is fitted below */
+    // The model sometimes ignores the requested aspect ratio. Check, retry once
+    // with a firm correction, then fit onto the right canvas as a last resort.
+    if (!skipLayoutRetry && (await isWrongWayRound(file, layout))) {
+      try {
+        file = await images.generate({
+          ...attempt,
+          followUps: [...(attempt.followUps ?? []), photoLayoutRetryNote(layout)],
+        });
+      } catch {
+        /* keep the first image; it is fitted below */
+      }
     }
-  }
-  if (await isWrongWayRound(file, layout) || !(await hasLetterShape(file, layout))) {
-    file = await fitToLayout(file, layout);
-  }
+    if (await isWrongWayRound(file, layout) || !(await hasLetterShape(file, layout))) {
+      file = await fitToLayout(file, layout);
+    }
 
-  return toSheet(file, showTitle, weightReferenceBase64);
+    return toSheet(file, showTitle, weightReferenceBase64);
+  };
+
+  const sheet = await draw();
+  if (!seekItems?.length) return sheet;
+
+  const done = await ensureSeekItems(
+    seekItems,
+    sheet,
+    (followUp) => draw({ operation: "seekRetry", followUps: [followUp] }, true),
+    startedAt,
+  );
+  return { ...done.sheet, seekCheck: done.check };
 }
 
 export function createPhotoHandlers(): Pick<
@@ -268,7 +396,13 @@ export function createPhotoHandlers(): Pick<
       const photo = await photoForModel(parsePhotoDataUrl(input.photoDataUrl));
       const layout = await layoutForPhotoBytes(photo.bytes, input.printPrefs, input.image);
       const canvas = pageCanvas(layout, input.pageOrientation);
-      const prompt = buildPhotoColoringPrompt(input.printPrefs, layout, canvas, input.designTheme);
+      const prompt = buildPhotoColoringPrompt(
+        input.printPrefs,
+        layout,
+        canvas,
+        input.designTheme,
+        seekPromptItems(input.seekItems),
+      );
       const reshaped = canvas.orientation !== layout.orientation;
 
       return drawFromReferences(
@@ -287,6 +421,9 @@ export function createPhotoHandlers(): Pick<
         ],
         canvas,
         input.printPrefs.showTitle,
+        undefined,
+        input.seekItems,
+        input.seekStartedAt,
       );
     },
 
@@ -301,6 +438,7 @@ export function createPhotoHandlers(): Pick<
         input.corrections,
         layout,
         canvas,
+        seekPromptItems(input.seekItems),
       );
 
       // The current sheet goes first: it is the page being edited, and the image models hold the
@@ -326,6 +464,8 @@ export function createPhotoHandlers(): Pick<
         canvas,
         input.printPrefs.showTitle,
         sheet.base64,
+        input.seekItems,
+        input.seekStartedAt,
       );
     },
   };

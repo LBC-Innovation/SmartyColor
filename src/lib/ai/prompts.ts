@@ -260,6 +260,45 @@ Safety and brands:
 `;
 }
 
+/** An item name as plain words for a prompt: letters, digits, spaces, apostrophes and hyphens only. */
+function plainItemName(name: string): string {
+  return name.replace(/[^\p{L}\p{N}' -]+/gu, " ").replace(/\s{2,}/g, " ").trim().slice(0, 40) || "item";
+}
+
+/**
+ * Seek & Find: the items hidden on this page, as a prompt section ("" when there are none). The
+ * items come from our own shared library, but their names are still reduced to plain words. This
+ * block overrides the "do not invent objects" rule for these items only. In a correction the
+ * items are already on the CURRENT sheet and must stay exactly as they are.
+ */
+export function seekItemsPromptBlock(
+  items: { index: number; name: string }[],
+  mode: "draw" | "keep" = "draw",
+): string {
+  if (items.length === 0) return "";
+  const list = items.map((item) => `- HIDDEN ITEM #${item.index}: ${plainItemName(item.name)}`).join("\n");
+  if (mode === "keep") {
+    return `HIDDEN ITEMS (a search-and-find game on this page; these items are part of the page and must stay):
+${list}
+
+- Each HIDDEN ITEM is already drawn somewhere on the CURRENT sheet. Keep every one exactly as it already is: same place, same size, same design, same lines. Do not move, redraw, restyle, remove, or cover them, even while applying the requests.
+- If one of them is missing from the CURRENT sheet, add it: draw it exactly like its HIDDEN ITEM reference image (same design, any natural size or angle), cleverly tucked into the scene where it fits, fully visible.
+- The same rules apply to any item you add: fully visible, outlined with a white inside, never solid black, never covering a face, at least about 5% of the page width. Do not add anything else.
+
+`;
+  }
+  return `HIDDEN ITEMS (a search-and-find game on this page; this overrides "Do NOT invent new characters, objects..." above for these items ONLY):
+${list}
+
+- Each HIDDEN ITEM has its own reference image, sent after the photograph. Draw each one on the page so it looks exactly like its reference image: the same design, in any natural size or angle.
+- Hide each item cleverly inside the scene, where it could plausibly belong: on a shelf, in a pocket, in the clouds, as a pattern in the grass, behind a bench, in the background scenery. Players should have to look for it, but it must be FULLY VISIBLE (not cut off, not hidden behind a person or object, not merged into other lines).
+- Draw each item as a clean black outline with an EMPTY WHITE inside, like everything else on the page. Never solid black. Never covering or touching a face.
+- Each item is at least about 5% of the page width, so it can be seen and colored in.
+- Every item appears once, and ONLY these items are added: no other new characters, objects, or story elements. The people, poses, setting and composition stay as the rules above say.
+
+`;
+}
+
 export function buildPhotoColoringPrompt(
   printPrefs: PrintPrefs,
   layout: PhotoLayout,
@@ -267,8 +306,11 @@ export function buildPhotoColoringPrompt(
   canvas: PhotoLayout = letterCanvasFor(layout),
   /** The album's design theme. Only for a new page, never for an edit or a correction. */
   theme?: string | null,
+  /** Seek & Find items hidden on this page (reference images are sent with the request). */
+  seekItems?: { index: number; name: string }[],
 ) {
   const themeBlock = designThemePromptBlock(theme);
+  const seekBlock = seekItemsPromptBlock(seekItems ?? []);
   const title = printPrefs.showTitle ? "My photo coloring page" : "Coloring sheet";
   const prefs = { ...printPrefs, orientation: canvas.orientation };
 
@@ -284,13 +326,13 @@ Faithfulness (most important):
 - Preserve relative sizes and positions of people, pets, objects, and scenery from the photo.
 - If something is unclear in the photo, simplify with honest outline shapes — do not guess wildly.
 
-${themeBlock}${photoLineArtStyleRules()}
+${themeBlock}${seekBlock}${photoLineArtStyleRules()}
 
 ${photoLayoutPromptBlock(layout, canvas)}
 
 ${coloringSheetOutputRules(prefs, title)}
 
-Final check: ${themeBlock ? "the page shows the design theme's world while the same people appear, each recognizable, in the same poses and arrangement (nobody added or missing); " : "faithful to the photo (nobody added, missing, or restyled); "} hair, faces, eyes, and clothing drawn as the line-art rules say; plain clothing stays plain and real prints keep their motif (dots stay dots); every visible face has a clear black nose and mouth (and eyes unless sunglasses hide them); facial hair is one smooth, empty shape; eyewear matches the photo (sunglasses stay sunglasses with no eyes drawn behind them); outlines only with white interiors; canvas is the ${canvas.aspectRatio} page shape, filled edge to edge.
+Final check: ${themeBlock ? "the page shows the design theme's world while the same people appear, each recognizable, in the same poses and arrangement (nobody added or missing); " : "faithful to the photo (nobody added, missing, or restyled); "} hair, faces, eyes, and clothing drawn as the line-art rules say; plain clothing stays plain and real prints keep their motif (dots stay dots); every visible face has a clear black nose and mouth (and eyes unless sunglasses hide them); facial hair is one smooth, empty shape; eyewear matches the photo (sunglasses stay sunglasses with no eyes drawn behind them); ${seekBlock ? "every HIDDEN ITEM is drawn once, matching its reference image, fully visible, in outline with a white inside; " : ""}outlines only with white interiors; canvas is the ${canvas.aspectRatio} page shape, filled edge to edge.
 
 Draw the photo as empty line art a kid can color.`;
 }
@@ -300,9 +342,12 @@ export function buildPhotoCorrectionPrompt(
   corrections: string[],
   layout: PhotoLayout,
   canvas: PhotoLayout = letterCanvasFor(layout),
+  /** Seek & Find items already hidden on the CURRENT sheet; they must stay. */
+  seekItems?: { index: number; name: string }[],
 ) {
   const title = printPrefs.showTitle ? "My photo coloring page" : "Coloring sheet";
   const prefs = { ...printPrefs, orientation: canvas.orientation };
+  const seekBlock = seekItemsPromptBlock(seekItems ?? [], "keep");
   const list = corrections.map((line, i) => `${i + 1}. ${line}`).join("\n");
 
   return `You are editing an existing photo-based coloring sheet.
@@ -327,7 +372,7 @@ Line weight (critical):
 
 Do NOT redesign the whole page. Do NOT add anything the requests don't ask for.
 
-Requests:
+${seekBlock}Requests:
 ${list}
 
 ${photoLineArtStyleRules()}

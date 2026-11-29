@@ -5,7 +5,13 @@ export type VisionCostOperation =
   | "generateImage"
   | "refine"
   | "storybookPhotoChat"
-  | "storybookGenerate";
+  | "storybookGenerate"
+  /** Seek & Find: drawing a library item's reference image (admin script). */
+  | "seekLibraryGenerate"
+  /** Seek & Find: checking that a page's hidden items are on it. */
+  | "seekVerify"
+  /** Seek & Find: redrawing a page because an item was missing. */
+  | "seekRetry";
 
 export type ModelRateSnapshot = {
   modelId: string;

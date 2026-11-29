@@ -31,7 +31,14 @@ export type DigitalBookPage =
   /** `back` marks the back of the page before it (empty, or lined), when each page prints on its own sheet. */
   | { kind: "blank"; variant: "plain" | "lined"; back?: true }
   /** A gift note, printed as plain text on its own page (always the first page). */
-  | { kind: "note"; text: string };
+  | { kind: "note"; text: string }
+  /**
+   * A Seek & Find front page (the game's item list and answer-key QR), 1-based within the seek
+   * section. Pages hold no content: the server builds each one from the pages after it, so a
+   * client can never print a list that doesn't match the book. They follow the gift note and lead
+   * the photos.
+   */
+  | { kind: "seek"; index: number };
 
 export type BookPaymentMethod = "stripe" | "credits" | "mixed";
 
