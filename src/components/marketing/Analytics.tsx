@@ -29,7 +29,7 @@ export function Analytics() {
     bootTrackers();
     if (lastPath.current !== pathname) {
       lastPath.current = pathname;
-      trackPageView();
+      if (!pathname.startsWith("/answers/")) trackPageView();
     }
     // The vendor scripts mount once tracking is allowed on this visit.
     // eslint-disable-next-line react-hooks/set-state-in-effect
@@ -37,7 +37,11 @@ export function Analytics() {
   }, [pathname]);
 
   if (!enabled) return null;
-  const { ga4, googleAds, meta, pinterest } = TRACKING_IDS;
+  const { ga4, googleAds } = TRACKING_IDS;
+  // Answer key addresses are secret: the pixels that read the page address by themselves stay off there.
+  const pixelsAllowed = !pathname.startsWith("/answers/");
+  const meta = pixelsAllowed ? TRACKING_IDS.meta : null;
+  const pinterest = pixelsAllowed ? TRACKING_IDS.pinterest : null;
   // One gtag.js serves GA4 and Google Ads; the TikTok pixel loads its own script from bootTrackers.
   const gtagId = ga4 ?? googleAds;
 

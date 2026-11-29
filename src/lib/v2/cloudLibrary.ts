@@ -27,6 +27,7 @@ export function projectMetaFromLibrary(p: LibraryProject): V2ProjectMeta {
     sharedCount: p.sharedCount,
     coverUrl: p.previewUrls?.[0] ?? null,
     designTheme: p.designTheme ?? null,
+    seek: p.seek ?? null,
   };
 }
 
@@ -81,6 +82,8 @@ function buildEntry(
     sheetRevisions: revisions,
     activeRevisionId: active?.id ?? null,
     editCount: p.editCount,
+    seekItemIds: p.seekItemIds ?? [],
+    seekChecks: Object.fromEntries(p.revisions.map((rev) => [rev.id, rev.seekCheck ?? null])),
     generating: transient?.generating ?? false,
     correcting: transient?.correcting ?? false,
     capturedAt: p.capturedAt ?? undefined,

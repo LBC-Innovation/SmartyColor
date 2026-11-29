@@ -1,5 +1,6 @@
 "use client";
 
+import { SeekAlbumLabel } from "@/components/v2/seek/SeekAlbumLabel";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type DragEvent } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { BookOpen, Check, Download, FolderInput, Loader2, Minus, Pencil, ShoppingCart, Trash2, Upload } from "lucide-react";
@@ -175,6 +176,7 @@ export function ColorfulMemoriesApp() {
     switchProject,
     refreshActiveProject,
     setProjectDesignTheme,
+    setProjectSeek,
     upsertProject,
     deleteProject,
     photos,
@@ -539,6 +541,7 @@ export function ColorfulMemoriesApp() {
     projectTitle: activeProject?.name ?? "My coloring book",
     cartParam,
     purchaseCode: code,
+    seekEnabled: Boolean(activeProject?.seek?.difficulty),
     onRestoreProject: (id) => {
       if (projects.some((p) => p.id === id)) switchProject(id);
     },
@@ -1102,6 +1105,12 @@ export function ColorfulMemoriesApp() {
             onDrop={onDrop}
           >
             <div className="space-y-3">
+              {cloud && activeProject?.seek?.difficulty && !deletion.active ? (
+                <SeekAlbumLabel
+                  seek={activeProject.seek}
+                  onOpen={activeProject.role === "contributor" ? undefined : () => setThemeOpen(true)}
+                />
+              ) : null}
               {pkgCode && activeProjectId && !deletion.active ? (
                 <PackageMeter
                   code={pkgCode}
@@ -1446,6 +1455,7 @@ export function ColorfulMemoriesApp() {
           editCostLabel={editCost}
           leftOut={editorPhoto.printPrefs.book?.leftOut === true}
           canShare={Boolean(activePageVersion(editorPhoto))}
+          seekEnabled={Boolean(activeProject?.seek?.difficulty)}
           onClose={closeEditor}
           onPrev={editorIndex > 0 ? () => moveEditor(-1) : null}
           onNext={editorIndex < photos.length - 1 ? () => moveEditor(1) : null}
@@ -1667,6 +1677,9 @@ export function ColorfulMemoriesApp() {
             markThemeDecided(activeProjectId);
             setProjectDesignTheme(activeProjectId, theme);
           }}
+          seek={activeProject?.role === "contributor" ? null : (activeProject?.seek ?? null)}
+          onSeekSaved={(seek) => setProjectSeek(activeProjectId, seek)}
+          hasPages={photos.some((p) => Boolean(activePageVersion(p)))}
           onClose={() => setThemeOpen(false)}
         />
       ) : null}

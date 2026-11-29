@@ -1,5 +1,6 @@
 import type { Orientation, PrintPrefs } from "@/lib/print/settings";
 import type { PhotoLayout } from "@/lib/photo/orientation";
+import type { SeekAlbumState, SeekCheck } from "@/lib/seek/types";
 import type { GeneratedSheet, SheetVersion } from "@/lib/session/types";
 import type { StudioLayoutMode } from "@/components/v2/V2StudioLayoutToggle";
 import {
@@ -127,6 +128,10 @@ export type V2PhotoEntry = {
   activeRevisionId?: string | null;
   /** Cloud entries: AI edits already applied to this sheet (the first few are free). */
   editCount?: number;
+  /** Cloud entries: Seek & Find items hidden on this photo's page. */
+  seekItemIds?: string[];
+  /** Cloud entries: the Seek & Find vision check of each version, by version id. */
+  seekChecks?: Record<string, SeekCheck | null>;
   generating: boolean;
   correcting?: boolean;
   /** ISO timestamp for story timeline ordering */
@@ -173,6 +178,8 @@ export type V2ProjectMeta = {
   coverUrl?: string | null;
   /** Cloud albums: the design theme new pages are drawn in. Never sent to analytics. */
   designTheme?: string | null;
+  /** Cloud albums: the Seek & Find game (difficulty null = none). */
+  seek?: SeekAlbumState | null;
 };
 
 export type V2ProjectsMeta = {

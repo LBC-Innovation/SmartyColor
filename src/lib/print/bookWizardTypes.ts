@@ -75,7 +75,24 @@ export type BookWizardNotePage = {
   text: string;
 };
 
-export type BookWizardPage = BookWizardPhotoPage | BookWizardBlankPage | BookWizardNotePage;
+/**
+ * A Seek & Find front page: the game's item list, built by the server from the pages after it (see
+ * `useSeekFront`). It follows the gift note and leads the pictures, and counts as a page for the
+ * format and the price. `index` is its place among the front pages (1, 2, ...).
+ */
+export type BookWizardSeekPage = {
+  id: string;
+  kind: "seek";
+  index: number;
+  /** Picture of the page for the checkout and proof; absent until the preview has loaded. */
+  previewUrl?: string;
+};
+
+export type BookWizardPage =
+  | BookWizardPhotoPage
+  | BookWizardBlankPage
+  | BookWizardNotePage
+  | BookWizardSeekPage;
 
 export type BookPagePlan = {
   contentPages: BookWizardPhotoPage[];

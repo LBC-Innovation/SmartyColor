@@ -25,6 +25,7 @@ import {
 } from "@/lib/print/pageLayout";
 import type { PdfGrayImage } from "@/lib/print/pdf";
 import { buildPdf, parsePages } from "@/server/digitalBookService";
+import { prepareSeekForOrder } from "@/server/seekAnswerKeysService";
 import { createSignedUpload, getObjectBytes, libraryPaths, putObject, removeObjects } from "@/server/storage/libraryFiles";
 import { failSignedUpload, startSignedUpload } from "@/server/storage/fileAudit";
 import { makeThumbnail } from "@/server/storage/libraryThumbs";
@@ -200,11 +201,16 @@ export async function buildPrintFiles(input: {
 }): Promise<ApiResult<{ interiorPdfPath: string; coverPdfPath: string }>> {
   const gutterIn = bookGutterIn(input.bindingId, input.pages.length);
   const bleedIn = input.pages.some((p) => p.kind === "photo" && p.fit === "full") ? BOOK_BLEED_IN : 0;
+  // Seek & Find: the front pages are built here from the order's own frozen pages (never from the
+  // browser), and the order's answer key is made or found so the printed QR code is the final one.
+  const seek = await prepareSeekForOrder({ userId: input.userId, orderId: input.orderId, pages: input.pages });
+  if (seek.error) return { data: null, error: seek.error };
   const [front, interior] = await Promise.all([
     loadCoverFront(input.userId, input.orderId),
     buildPdf(input.userId, input.pages, {
       gutterIn,
       bleedIn,
+      seek: seek.data,
       prepareSheet: (dataUrl, page) =>
         prepareInteriorSheet(dataUrl, { rotation: page.rotation, fit: page.fit, gutterIn, bleedIn }),
     }),

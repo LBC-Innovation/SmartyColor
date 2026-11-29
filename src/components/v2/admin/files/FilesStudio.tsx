@@ -44,6 +44,8 @@ const KIND_LABEL: Record<FileKind, string> = {
   cover: "Book cover",
   print_pdf: "Print file (PDF)",
   digital_pdf: "Print-at-home PDF",
+  seek_item: "Seek & Find item drawing",
+  seek_answer: "Seek & Find answer file",
   other: "Other file",
 };
 
@@ -54,6 +56,8 @@ const KIND_PLURAL: Record<FileKind, string> = {
   cover: "Book covers",
   print_pdf: "Print files (PDF)",
   digital_pdf: "Print-at-home PDFs",
+  seek_item: "Seek & Find item drawings",
+  seek_answer: "Seek & Find answer files",
   other: "Other files",
 };
 

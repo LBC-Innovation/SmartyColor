@@ -32,6 +32,7 @@ import { failSignedUpload, finishSignedUpload, startSignedUpload } from "@/serve
 import { claimPendingShares, photoAccess, projectAccess, type ProjectAccess } from "@/server/libraryAccess";
 import { mirrorImageBytes } from "@/lib/photo/mirrorImageServer";
 import { mirrorPhotoCrop, type PhotoCropRect } from "@/lib/v2/storybookTypes";
+import { isSeekDifficulty, type SeekCheck } from "@/lib/seek/types";
 import { checkDesignTheme, sanitizeDesignTheme } from "@/lib/designTheme";
 import { deleteCartsForAlbum } from "@/server/cartsService";
 
@@ -138,6 +139,17 @@ async function albumPreviews(photoRows: Row[]): Promise<Map<string, string[]>> {
   return out;
 }
 
+export const SEEK_LOCKED_CODE = "SEEK_LOCKED";
+const SEEK_TITLE_MAX_CHARS = 60;
+
+/** Clean a typed Seek & Find title: null when empty, false when too long. */
+function sanitizeSeekTitle(raw: unknown): string | null | false {
+  if (typeof raw !== "string") return null;
+  if (raw.trim().length > SEEK_TITLE_MAX_CHARS) return false;
+  const cleaned = sanitizeDesignTheme(raw);
+  return cleaned ? cleaned.slice(0, SEEK_TITLE_MAX_CHARS) : null;
+}
+
 function baseProjectFromRow(row: Row, photoCount: number): Omit<LibraryProject, "role" | "ownerName" | "sharedCount"> {
   return {
     id: row.id as string,
@@ -151,6 +163,11 @@ function baseProjectFromRow(row: Row, photoCount: number): Omit<LibraryProject, 
     printArtMode: (row.print_art_mode as string | null) ?? null,
     storyPhase: (row.story_phase as string | null) ?? null,
     designTheme: (row.design_theme as string | null) ?? null,
+    seek: {
+      difficulty: isSeekDifficulty(row.seek_difficulty) ? row.seek_difficulty : null,
+      title: (row.seek_title as string | null) ?? null,
+      locked: Boolean(row.seek_locked_at),
+    },
     createdAt: row.created_at as string,
     updatedAt: row.updated_at as string,
   };
@@ -287,6 +304,22 @@ export async function getAlbumDesignTheme(projectId: string): Promise<string | n
   return sanitizeDesignTheme(data.design_theme);
 }
 
+/** True when any photo of the album already has a coloring page (a sheet version). */
+async function albumHasSheets(projectId: string): Promise<boolean> {
+  const { data: photos, error } = await db().from("library_photos").select("id").eq("project_id", projectId);
+  if (error) throw new Error(error.message);
+  const ids = (photos ?? []).map((row) => row.id as string);
+  if (ids.length === 0) return false;
+  const { data, error: revisionError } = await db()
+    .from("library_sheet_revisions")
+    .select("id")
+    .in("photo_id", ids)
+    .or("kind.is.null,kind.neq.photo")
+    .limit(1);
+  if (revisionError) throw new Error(revisionError.message);
+  return (data?.length ?? 0) > 0;
+}
+
 export async function updateProject(
   userId: string,
   projectId: string,
@@ -298,6 +331,50 @@ export async function updateProject(
   if (access.role === "contributor") return updateContributorView(access, patch);
 
   const update: Row = {};
+  let requireUnlocked = false;
+  if (patch.seekDifficulty !== undefined) {
+    if (patch.seekDifficulty !== null && !isSeekDifficulty(patch.seekDifficulty)) {
+      return err("That isn't a Seek & Find difficulty.", "INVALID_INPUT");
+    }
+    const { data: current, error: curErr } = await db()
+      .from("library_projects")
+      .select("seek_difficulty, seek_locked_at")
+      .eq("id", projectId)
+      .eq("user_id", userId)
+      .maybeSingle();
+    if (curErr) return err(curErr.message);
+    if (!current) return NOT_FOUND;
+    const currentDifficulty = (current.seek_difficulty ?? null) as string | null;
+    if (currentDifficulty !== patch.seekDifficulty) {
+      if (current.seek_locked_at) {
+        return err("The difficulty is set once your first page is made.", SEEK_LOCKED_CODE);
+      }
+      // The update below only goes through while the album is still unlocked (checked in the same
+      // statement), so a page being generated at this moment cannot be overtaken.
+      requireUnlocked = true;
+      // The game cannot be turned on for a book that already has pages, locked or not.
+      if (currentDifficulty === null && (await albumHasSheets(projectId))) {
+        return err("The difficulty is set once your first page is made.", SEEK_LOCKED_CODE);
+      }
+      // The first page is being drawn right now: its items were picked for the current difficulty,
+      // and the lock lands only once it is stored.
+      const { count: assigned, error: assignedErr } = await db()
+        .from("library_photos")
+        .select("id", { count: "exact", head: true })
+        .eq("project_id", projectId)
+        .not("seek_assigned_at", "is", null);
+      if (assignedErr) return err(assignedErr.message);
+      if ((assigned ?? 0) > 0) {
+        return err("The difficulty is set once your first page is made.", SEEK_LOCKED_CODE);
+      }
+    }
+    update.seek_difficulty = patch.seekDifficulty;
+  }
+  if (patch.seekTitle !== undefined) {
+    const title = sanitizeSeekTitle(patch.seekTitle);
+    if (title === false) return err("Please keep the title under 60 characters.", "INVALID_INPUT");
+    update.seek_title = title;
+  }
   if (patch.name !== undefined) update.name = patch.name.trim() || "Untitled album";
   if (patch.selectedPhotoId !== undefined) update.selected_photo_id = patch.selectedPhotoId;
   if (patch.studioLayout !== undefined) update.studio_layout = patch.studioLayout;
@@ -312,15 +389,16 @@ export async function updateProject(
     update.design_theme = checked.data;
   }
 
-  const { data, error } = await db()
-    .from("library_projects")
-    .update(update)
-    .eq("id", projectId)
-    .eq("user_id", userId)
-    .select("*")
-    .maybeSingle();
+  let updateQuery = db().from("library_projects").update(update).eq("id", projectId).eq("user_id", userId);
+  if (requireUnlocked) updateQuery = updateQuery.is("seek_locked_at", null);
+  const { data, error } = await updateQuery.select("*").maybeSingle();
   if (error) return err(error.message);
-  if (!data) return NOT_FOUND;
+  if (!data) {
+    // The project was checked above, so no row here means the album got locked in the meantime.
+    return requireUnlocked
+      ? err("The difficulty is set once your first page is made.", SEEK_LOCKED_CODE)
+      : NOT_FOUND;
+  }
   const [{ count }, { count: sharedCount }] = await Promise.all([
     db().from("library_photos").select("id", { count: "exact", head: true }).eq("project_id", projectId),
     db().from("library_project_shares").select("id", { count: "exact", head: true }).eq("project_id", projectId),
@@ -443,19 +521,22 @@ function revisionFromRow(row: Row, url: string): LibraryRevision {
     kind: row.kind === "photo" ? "photo" : "sheet",
     orientation: (row.orientation as string | null) ?? null,
     sourceRevisionId: (row.source_revision_id as string | null) ?? null,
+    seekCheck: Array.isArray(row.seek_check) ? (row.seek_check as SeekCheck) : null,
     createdAt: row.created_at as string,
     url,
   };
 }
 
 /** What sets a version apart from a plain sheet of the uploaded photo. */
-export type RevisionMeta = Partial<Pick<LibraryRevision, "kind" | "orientation" | "sourceRevisionId">>;
+export type RevisionMeta = Partial<Pick<LibraryRevision, "kind" | "orientation" | "sourceRevisionId" | "seekCheck">>;
 
 function revisionMetaColumns(meta: RevisionMeta | undefined): Row {
   return {
     ...(meta?.kind ? { kind: meta.kind } : {}),
     ...(meta?.orientation ? { orientation: meta.orientation } : {}),
     ...(meta?.sourceRevisionId ? { source_revision_id: meta.sourceRevisionId } : {}),
+    // Saved in the same insert as the version, so the response that carries it has the check ([] for a page with no items).
+    ...(meta?.seekCheck ? { seek_check: meta.seekCheck } : {}),
   };
 }
 
@@ -480,6 +561,7 @@ function photoFromRow(row: Row, revisions: LibraryRevision[], url: string, viewe
     activeRevisionId: (row.active_revision_id as string | null) ?? null,
     editCount: (row.edit_count as number | null) ?? 0,
     revisions,
+    seekItemIds: Array.isArray(row.seek_item_ids) ? (row.seek_item_ids as string[]) : [],
     canDelete: viewer.role === "owner" || row.uploaded_by === viewer.userId,
     url,
     createdAt: row.created_at as string,
@@ -1000,6 +1082,7 @@ export async function loadRevisionBytes(
         kind: data.kind === "photo" ? "photo" : "sheet",
         orientation: (data.orientation as string | null) ?? null,
         sourceRevisionId: (data.source_revision_id as string | null) ?? null,
+        seekCheck: Array.isArray(data.seek_check) ? (data.seek_check as SeekCheck) : null,
       },
       error: null,
     };

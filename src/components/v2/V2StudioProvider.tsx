@@ -1,5 +1,6 @@
 "use client";
 
+import type { SeekAlbumState } from "@/lib/seek/types";
 import {
   createContext,
   useCallback,
@@ -107,6 +108,10 @@ type V2StudioContextValue = {
   setProjectSharedCount: (projectId: string, sharedCount: number) => void;
   /** Remember an album's design theme (null = none) after it was saved on the server. */
   setProjectDesignTheme: (projectId: string, designTheme: string | null) => void;
+  /** Remember an album's Seek & Find game after it was saved on the server. */
+  setProjectSeek: (projectId: string, seek: SeekAlbumState) => void;
+  /** The album's first page was generated: its Seek & Find difficulty is fixed from now on. */
+  lockProjectSeek: (projectId: string) => void;
   /** Cloud only: after a photo is copied into another album, add that album or refresh its count. */
   upsertProject: (project: V2ProjectMeta) => void;
   photos: V2PhotoEntry[];
@@ -974,6 +979,19 @@ export function V2StudioProvider({ children }: { children: ReactNode }) {
     setProjects((prev) => prev.map((p) => (p.id === projectId ? { ...p, designTheme } : p)));
   }, []);
 
+  const setProjectSeek = useCallback((projectId: string, seek: SeekAlbumState) => {
+    setProjects((prev) => prev.map((p) => (p.id === projectId ? { ...p, seek } : p)));
+  }, []);
+
+  const lockProjectSeek = useCallback((projectId: string) => {
+    setProjects((prev) =>
+      prev.map((p) => {
+        if (p.id !== projectId || p.seek?.locked) return p;
+        return { ...p, seek: { difficulty: p.seek?.difficulty ?? null, title: p.seek?.title ?? null, locked: true } };
+      }),
+    );
+  }, []);
+
   const upsertProject = useCallback((project: V2ProjectMeta) => {
     setProjects((prev) =>
       prev.some((p) => p.id === project.id)
@@ -1009,6 +1027,8 @@ export function V2StudioProvider({ children }: { children: ReactNode }) {
       deleteProject,
       setProjectSharedCount,
       setProjectDesignTheme,
+      setProjectSeek,
+      lockProjectSeek,
       upsertProject,
       photos,
       photosRef,
@@ -1053,6 +1073,8 @@ export function V2StudioProvider({ children }: { children: ReactNode }) {
       deleteProject,
       setProjectSharedCount,
       setProjectDesignTheme,
+      setProjectSeek,
+      lockProjectSeek,
       upsertProject,
       photos,
       pendingUploads,

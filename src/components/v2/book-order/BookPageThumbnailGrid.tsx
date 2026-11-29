@@ -32,13 +32,15 @@ import type { BookBindingSpec } from "@/lib/print/bookBindings";
 import type {
   BookWizardBlankPage,
   BookWizardNotePage,
+  BookWizardSeekPage,
   BookWizardPage,
   BookWizardPhotoPage,
 } from "@/lib/print/bookWizardTypes";
 import { BookLinedPageArt } from "@/components/v2/book-order/BookLinedPageArt";
 import { BookNotePageArt } from "@/components/v2/book-order/BookNotePageArt";
+import { BookSeekPageArt } from "@/components/v2/book-order/BookSeekPageArt";
 import { BookPageImageFill } from "@/components/v2/book-order/BookPageImageFill";
-import { effectiveOrientation } from "@/lib/print/bookPagePlan";
+import { effectiveOrientation, isBlankBack } from "@/lib/print/bookPagePlan";
 import { cn } from "@/lib/cn";
 import { ArrangeSheet, type ArrangeSession } from "@/components/v2/arrange/ArrangeSheet";
 import { useArrangeLift, type ArrangeLiftInfo } from "@/components/v2/arrange/useArrangeLift";
@@ -292,6 +294,24 @@ function NoteTile({ page }: { page: BookWizardNotePage }) {
   );
 }
 
+/** A Seek & Find front page: fixed at the front, drawn by the server from the items hidden in the book. */
+function SeekTile({ page, index }: { page: BookWizardSeekPage; index: number }) {
+  return (
+    <div className="relative flex flex-col overflow-hidden rounded-xl border border-v2-primary/40 bg-white shadow-sm">
+      <div className="relative aspect-[8.5/11] w-full bg-white">
+        <BookSeekPageArt previewUrl={page.previewUrl} />
+        <PageNumber index={index} />
+        <span className="absolute inset-x-1.5 bottom-1.5 rounded-md bg-slate-700/80 px-1.5 py-0.5 text-center text-[10px] font-semibold text-white">
+          Seek &amp; Find
+        </span>
+      </div>
+      <p className="flex h-10 items-center justify-center border-t border-gray-100 px-2 text-center text-[11px] text-v2-muted">
+        Lists the items found in your pages
+      </p>
+    </div>
+  );
+}
+
 function SortableBlankTile({ page, ...tile }: TileProps & { page: BookWizardBlankPage }) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
     id: page.id,
@@ -345,10 +365,12 @@ export function BookPageThumbnailGrid({
   portraitHint,
 }: Props) {
   const [session, setSession] = useState<ArrangeSession | null>(null);
-  // A gift note is fixed as page 1; everything after it can be reordered.
-  const note = pages[0]?.kind === "note" ? pages[0] : null;
-  const offset = note ? 1 : 0;
-  const movable = note ? pages.slice(1) : pages;
+  // A gift note and the Seek & Find front pages are fixed at the front; everything after them can be reordered.
+  // With one-sided printing each of them is followed by its blank back, which stays put with it.
+  const fixedCount = pages.findIndex((p) => p.kind !== "note" && p.kind !== "seek" && !isBlankBack(p));
+  const offset = fixedCount < 0 ? pages.length : fixedCount;
+  const fixed = pages.slice(0, offset);
+  const movable = pages.slice(offset);
   const sortableIds = movable.map((p) => p.id);
 
   // Pointer reordering lives in the Arrange sheet; here only the grip's keyboard drags.
@@ -407,7 +429,13 @@ export function BookPageThumbnailGrid({
       >
         <SortableContext items={sortableIds} strategy={rectSortingStrategy}>
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-5">
-            {note ? <NoteTile page={note} /> : null}
+            {fixed.map((page, i) =>
+              page.kind === "note" ? (
+                <NoteTile key={page.id} page={page} />
+              ) : page.kind === "seek" ? (
+                <SeekTile key={page.id} page={page} index={i} />
+              ) : null, // a blank back of a fixed page is not shown
+            )}
             {movable.map((page, i) => {
               const tile = {
                 index: i + offset,
@@ -416,7 +444,7 @@ export function BookPageThumbnailGrid({
                 onMove: (delta: -1 | 1) => movePage(page.id, delta),
                 onLift,
               };
-              if (page.kind === "note") return null;
+              if (page.kind === "note" || page.kind === "seek") return null;
               if (page.kind === "photo") {
                 return (
                   <SortablePhotoTile
@@ -454,17 +482,19 @@ export function BookPageThumbnailGrid({
               <BookPageImageFill page={p} binding={binding} />
             ) : p.kind === "blank" ? (
               <BlankArt page={p} />
+            ) : p.kind === "seek" ? (
+              <BookSeekPageArt previewUrl={p.previewUrl} />
             ) : (
               <BookNotePageArt text={p.text} />
             )}
           </div>
         )}
         aspect={8.5 / 11}
-        lockedLeading={note ? 1 : 0}
+        lockedLeading={offset}
         noun="page"
         session={session}
-        // The gift note never moves, so only the pages after it go back to the caller.
-        onCommit={(next) => onReorder(next.filter((p) => p.kind !== "note"))}
+        // The note and front pages never move, so only the pages after them go back to the caller.
+        onCommit={(next) => onReorder(next.filter((p) => !fixed.some((f) => f.id === p.id)))}
         onClose={() => setSession(null)}
       />
     </div>

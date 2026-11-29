@@ -1,4 +1,6 @@
 import type { PrintPrefs } from "@/lib/print/settings";
+import type { SeekCheck, SeekItemWithImage } from "@/lib/seek/types";
+import type { GeneratedSheet } from "@/lib/session/types";
 
 export { PHOTO_UPLOAD_MAX_BYTES } from "@/lib/photo/payloadBudget";
 export const PHOTO_MAX_CORRECTIONS = 3;
@@ -18,7 +20,14 @@ export type PhotoColoringGenerateRequest = {
   pageOrientation?: ReframeTarget;
   /** The album's design theme (already sanitized by the server). Only set for a new page. */
   designTheme?: string | null;
+  /** Seek & Find items to hide on this page, with their reference images (library albums only). */
+  seekItems?: SeekItemWithImage[];
+  /** When the request started (ms since epoch); the Seek & Find redraw is skipped once too much of the time budget is gone. */
+  seekStartedAt?: number;
 };
+
+/** A drawn coloring sheet; for a Seek & Find page, also what the check found on it. */
+export type PhotoSheetResult = GeneratedSheet & { seekCheck?: SeekCheck };
 
 /** Sent back when a photo that is already upright is offered for a portrait version. */
 export const PHOTO_NOT_LANDSCAPE_MESSAGE = "This photo is already portrait.";
@@ -71,4 +80,8 @@ export type PhotoColoringCorrectRequest = {
   printPrefs: PrintPrefs;
   /** The shape of the page being edited, when it differs from the photo's (see the generate request). */
   pageOrientation?: ReframeTarget;
+  /** Seek & Find items hidden on the sheet being edited; they must stay. */
+  seekItems?: SeekItemWithImage[];
+  /** When the request started (ms since epoch); see the generate request. */
+  seekStartedAt?: number;
 };

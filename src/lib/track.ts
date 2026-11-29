@@ -93,6 +93,14 @@ export function urlHasSecrets(): boolean {
   return SECRET_URL_KEYS.some((k) => query.has(k) || hash.has(k));
 }
 
+/** The answer key page's address is its secret (the QR token), so it never reaches an analytics vendor. */
+const ANSWERS_PREFIX = "/answers/";
+const ANSWERS_REDACTED_PATH = "/answers/[token]";
+
+function onAnswersPath(): boolean {
+  return typeof window !== "undefined" && window.location.pathname.startsWith(ANSWERS_PREFIX);
+}
+
 export function hasOptedOut(): boolean {
   if (typeof document === "undefined") return true;
   if (readCookieFromHeader(document.cookie, AD_OPT_OUT_COOKIE) === "1") return true;
@@ -148,14 +156,19 @@ export function bootTrackers(): void {
     });
     w.gtag("js", new Date());
     // Page views are sent by trackPageView so their URLs can be cleaned first.
-    if (ga4) w.gtag("config", ga4, { send_page_view: false, allow_google_signals: false });
+    // On an answer key page every automatic hit carries a redacted address and no referrer.
+    const redacted = onAnswersPath() ? { page_location: `${window.location.origin}${ANSWERS_REDACTED_PATH}`, page_path: ANSWERS_REDACTED_PATH, page_referrer: "" } : {};
+    if (ga4) w.gtag("config", ga4, { send_page_view: false, allow_google_signals: false, ...redacted });
     // The Ads tag's conversion linker keeps the gclid/gbraid/wbraid of an ad click in a first-party cookie.
-    if (googleAds) w.gtag("config", googleAds, { send_page_view: false });
+    if (googleAds) w.gtag("config", googleAds, { send_page_view: false, ...redacted });
   }
 
-  if (tiktok && !w.ttq) bootTikTok(tiktok);
+  // Meta, TikTok and Pinterest read the page address on their own, so they stay off answer key pages.
+  const pixelsAllowed = !onAnswersPath();
 
-  if (meta && !w.fbq) {
+  if (pixelsAllowed && tiktok && !w.ttq) bootTikTok(tiktok);
+
+  if (pixelsAllowed && meta && !w.fbq) {
     // Same shape as Meta's own loader stub: calls queue until fbevents.js sets callMethod.
     type FbqStub = Fbq & { queue: unknown[]; push: Fbq; loaded: boolean; version: string; disablePushState: boolean };
     const fbq = ((...args: unknown[]) => {
@@ -175,7 +188,7 @@ export function bootTrackers(): void {
     fbq("init", meta);
   }
 
-  if (pinterest && !w.pintrk) {
+  if (pixelsAllowed && pinterest && !w.pintrk) {
     type PintrkStub = Pintrk & { queue: unknown[]; version: string };
     const pintrk = ((...args: unknown[]) => {
       pintrk.queue.push(args);
@@ -237,7 +250,7 @@ function blocked(): boolean {
 }
 
 export function trackPageView(): void {
-  if (blocked()) return;
+  if (blocked() || onAnswersPath()) return;
   if (TRACKING_IDS.ga4) {
     window.gtag?.("event", "page_view", {
       page_location: cleanPageLocation(),
@@ -256,17 +269,23 @@ export function track<E extends TrackEvent>(event: E, params: TrackEventParams[E
   const names = VENDOR_EVENT_NAMES[event];
   const p = params as Record<string, string | number | boolean>;
   const orderId = typeof p.order_id === "string" ? p.order_id : undefined;
+  const secretPage = onAnswersPath();
 
   try {
     if (TRACKING_IDS.ga4 && window.gtag) {
       const ga: Record<string, unknown> = { ...p };
+      if (secretPage) {
+        ga.page_location = `${window.location.origin}${ANSWERS_REDACTED_PATH}`;
+        ga.page_path = ANSWERS_REDACTED_PATH;
+        ga.page_referrer = "";
+      }
       if (orderId) {
         delete ga.order_id;
         ga.transaction_id = orderId;
       }
       window.gtag("event", names.ga4, ga);
     }
-    if (TRACKING_IDS.meta && window.fbq) {
+    if (!secretPage && TRACKING_IDS.meta && window.fbq) {
       // Meta deduplicates the browser and Conversions API copies of an event by eventID.
       const options = orderId ? { eventID: orderId } : undefined;
       window.fbq(names.meta.custom ? "trackCustom" : "track", names.meta.name, p, options);
@@ -281,7 +300,7 @@ export function track<E extends TrackEvent>(event: E, params: TrackEventParams[E
         window.gtag("event", "conversion", conversion);
       }
     }
-    if (TRACKING_IDS.tiktok && window.ttq && names.tiktok) {
+    if (!secretPage && TRACKING_IDS.tiktok && window.ttq && names.tiktok) {
       const tt: Record<string, unknown> = { content_type: "product" };
       if (typeof p.value === "number") tt.value = p.value;
       if (typeof p.currency === "string") tt.currency = p.currency;
@@ -289,7 +308,7 @@ export function track<E extends TrackEvent>(event: E, params: TrackEventParams[E
       // TikTok deduplicates the browser and Events API copies by event_id.
       window.ttq.track(names.tiktok, tt, orderId ? { event_id: orderId } : undefined);
     }
-    if (TRACKING_IDS.pinterest && window.pintrk && names.pinterest) {
+    if (!secretPage && TRACKING_IDS.pinterest && window.pintrk && names.pinterest) {
       const pin: Record<string, unknown> = { ...p };
       if (names.pinterest === "custom") pin.event_name = event;
       if (orderId) pin.event_id = orderId;

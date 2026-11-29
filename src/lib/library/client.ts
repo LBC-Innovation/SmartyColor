@@ -242,3 +242,10 @@ export function createProjectFromPhotos(name: string, photoIds: string[]) {
     body: JSON.stringify({ name, photoIds }),
   });
 }
+
+/** What the customer sees of a Seek & Find library item. */
+export type SeekItemPreview = { id: string; name: string; imageUrl: string | null };
+
+export function getSeekItemPreviews(ids: string[]) {
+  return api.request<SeekItemPreview[]>(`${base}/seek-items?ids=${ids.map(encodeURIComponent).join(",")}`);
+}

@@ -22,7 +22,14 @@ export type VisionGuest = {
   campaign?: string | null;
 };
 
-type VisionContext = { userId: string | null; guest?: VisionGuest | null };
+type VisionContext = {
+  userId: string | null;
+  guest?: VisionGuest | null;
+  /** Feature tag for per-feature cost reports (vision_usage_events.feature), e.g. "seek". */
+  feature?: string | null;
+  /** The album the call is for (vision_usage_events.project_id). */
+  projectId?: string | null;
+};
 
 const storage = new AsyncLocalStorage<VisionContext>();
 
@@ -40,4 +47,22 @@ export function currentVisionUserId(): string | null {
 
 export function currentVisionGuest(): VisionGuest | null {
   return storage.getStore()?.guest ?? null;
+}
+
+/**
+ * Runs fn with every AI call inside it tagged with a feature and album, keeping the current
+ * user or guest. Outside a request context the tag still applies (no user).
+ */
+export function withVisionFeature<T>(
+  feature: string,
+  projectId: string | null,
+  fn: () => Promise<T>,
+): Promise<T> {
+  const current = storage.getStore();
+  return storage.run({ userId: null, ...current, feature, projectId }, fn);
+}
+
+export function currentVisionFeature(): { feature: string; projectId: string | null } | null {
+  const store = storage.getStore();
+  return store?.feature ? { feature: store.feature, projectId: store.projectId ?? null } : null;
 }

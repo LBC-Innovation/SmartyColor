@@ -37,6 +37,7 @@ import {
   dropStarterAlbum,
   markFirstAlbumChoice,
 } from "@/lib/v2/firstAlbum";
+import type { SeekDifficulty } from "@/lib/seek/types";
 import { markThemeDecided } from "@/components/v2/studio/themeDecided";
 import {
   YEAR_ALBUM_PARAM,
@@ -278,7 +279,13 @@ export function NewAlbumWizard() {
   }, [onStepOne, bookParam, load.status, packages, router]);
 
   // ---- theme step: the album must be the signed-in person's ---------------------------------
-  const [themeAlbum, setThemeAlbum] = useState<{ id: string; name: string; theme: string | null } | null>(null);
+  const [themeAlbum, setThemeAlbum] = useState<{
+    id: string;
+    name: string;
+    theme: string | null;
+    seek: SeekDifficulty | null;
+    seekLocked: boolean;
+  } | null>(null);
   useEffect(() => {
     if (step !== "theme" || authLoading) return;
     if (!user || !albumParam) {
@@ -294,7 +301,13 @@ export function NewAlbumWizard() {
         router.replace("/home");
         return;
       }
-      setThemeAlbum({ id: found.id, name: found.name, theme: found.designTheme ?? null });
+      setThemeAlbum({
+        id: found.id,
+        name: found.name,
+        theme: found.designTheme ?? null,
+        seek: found.seek?.difficulty ?? null,
+        seekLocked: Boolean(found.seek?.locked),
+      });
     });
     return () => {
       alive = false;
@@ -389,6 +402,8 @@ export function NewAlbumWizard() {
         key={themeAlbum.id}
         albumId={themeAlbum.id}
         initialTheme={themeAlbum.theme}
+        initialSeek={themeAlbum.seek}
+        seekLocked={themeAlbum.seekLocked}
         flow={flow}
         onDone={(saved) => {
           markThemeDecided(themeAlbum.id);

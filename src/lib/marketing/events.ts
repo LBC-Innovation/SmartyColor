@@ -37,10 +37,14 @@ export type TrackEventParams = {
   package_payment_failed: { format: TrackFormat; reason: "declined" | "expired" | "unknown" };
   theme_set: { where: "wizard" | "settings"; source: "starter" | "typed" | "starter_edited"; starter_id?: ThemeStarterId };
   theme_skipped: { where: "wizard" };
+  /** A Seek & Find difficulty was chosen in the new-album wizard or the album settings. */
+  seek_selected: { difficulty: "easy" | "medium" | "challenging" | "none"; where: "wizard" | "settings" };
   theme_removed: { where: "settings" };
   theme_rejected: { where: "wizard" | "settings" };
   package_extra_confirmed: { kind: "photos" | "touch_up"; count: number };
   package_binding_switched: { from: TrackFormat; to: TrackFormat };
+  /** Someone opened a Seek & Find answer key (usually by scanning the book's QR code). */
+  seek_answers_viewed: { medium: "qr" | "other" };
 };
 
 export type TrackEvent = keyof TrackEventParams;
@@ -104,10 +108,12 @@ export const VENDOR_EVENT_NAMES: Record<
   package_payment_failed: { ga4: "package_payment_failed", meta: { name: "PackagePaymentFailed", custom: true }, pinterest: null, tiktok: null },
   theme_set: { ga4: "theme_set", meta: { name: "ThemeSet", custom: true }, pinterest: null, tiktok: null },
   theme_skipped: { ga4: "theme_skipped", meta: { name: "ThemeSkipped", custom: true }, pinterest: null, tiktok: null },
+  seek_selected: { ga4: "seek_selected", meta: { name: "SeekSelected", custom: true }, pinterest: null, tiktok: null },
   theme_removed: { ga4: "theme_removed", meta: { name: "ThemeRemoved", custom: true }, pinterest: null, tiktok: null },
   theme_rejected: { ga4: "theme_rejected", meta: { name: "ThemeRejected", custom: true }, pinterest: null, tiktok: null },
   package_extra_confirmed: { ga4: "package_extra_confirmed", meta: { name: "PackageExtraConfirmed", custom: true }, pinterest: null, tiktok: null },
   package_binding_switched: { ga4: "package_binding_switched", meta: { name: "PackageBindingSwitched", custom: true }, pinterest: null, tiktok: null },
+  seek_answers_viewed: { ga4: "seek_answers_viewed", meta: { name: "SeekAnswersViewed", custom: true }, pinterest: null, tiktok: null },
 };
 
 /** Cookie set by "Do not sell or share my personal information". Honored in the browser and on the server. */

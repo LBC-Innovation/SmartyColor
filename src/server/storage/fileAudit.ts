@@ -23,7 +23,11 @@ export function fileKindForPath(path: string): FileKind {
   const parts = path.split("/");
   // Display copies are a larger thumbnail: same kind, same lifetime as the image they copy.
   if (path.endsWith(".thumb.webp") || path.endsWith(".display.webp")) return "thumbnail";
+  // The shared item library: `_seek/items/...` (no account owns it).
+  if (parts[0] === "_seek") return "seek_item";
   if (parts[1] === "_orders") {
+    // What an order keeps for its answer key: `{user}/_orders/{order}/seek/...`.
+    if (parts[3] === "seek") return "seek_answer";
     if (/\/cover-front\.[a-z]+$/.test(path)) return "cover";
     if (/\/(interior|cover)\.pdf$/.test(path)) return "print_pdf";
     if (/\.pdf$/.test(path)) return "digital_pdf";

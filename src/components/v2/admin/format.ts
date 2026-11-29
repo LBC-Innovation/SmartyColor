@@ -118,6 +118,9 @@ export const AI_ACTION_LABEL: Record<VisionCostOperation, string> = {
   refine: "Edit a page",
   storybookPhotoChat: "Story book: describe photo",
   storybookGenerate: "Story book: write story",
+  seekLibraryGenerate: "Seek & Find: draw a library item",
+  seekVerify: "Seek & Find: check hidden items",
+  seekRetry: "Seek & Find: redraw a page",
 };
 
 export function aiActionLabel(operation: string): string {
