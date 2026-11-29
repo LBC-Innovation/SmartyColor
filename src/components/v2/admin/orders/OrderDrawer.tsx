@@ -2,18 +2,21 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import { ExternalLink, Loader2, RotateCcw, XCircle } from "lucide-react";
+import { ExternalLink, Loader2, Pencil, RotateCcw, XCircle } from "lucide-react";
 import { Drawer } from "@/components/v2/admin/Drawer";
 import { fullDateTime, money, percent, shortId } from "@/components/v2/admin/format";
 import { orderAttention, orderMoney } from "@/components/v2/admin/orderAttention";
 import { Callout, DefinitionList } from "@/components/v2/admin/ui";
 import { bookLabelLong, customerLabel, OrderStatusPill, orderTitle } from "@/components/v2/admin/orders/orderDisplay";
-import { CancelOrderModal } from "@/components/v2/orders/CancelOrderModal";
+import { ReopenOrderModal } from "@/components/v2/admin/orders/ReopenOrderModal";
+import { CancelOrderModal, cancelLedgerFor } from "@/components/v2/orders/CancelOrderModal";
 import * as api from "@/lib/api/client";
 import { adminCanCancel } from "@/lib/orders/cancelWindow";
 import type { AdminUserOrderSummary } from "@/lib/orders/adminTypes";
 
 const UNPAID = new Set(["draft", "quoted", "awaiting_payment"]);
+/** Paid but not printed yet: the server makes the final call against the live Lulu job. */
+const REOPENABLE = new Set(["paid", "failed", "submitted_to_lulu"]);
 
 export function OrderDrawer({
   order,
@@ -28,6 +31,7 @@ export function OrderDrawer({
   onChanged: () => void;
 }) {
   const [cancelling, setCancelling] = useState(false);
+  const [reopening, setReopening] = useState(false);
   const [resubmitting, setResubmitting] = useState(false);
   const [notice, setNotice] = useState<{ tone: "good" | "bad"; text: string } | null>(null);
 
@@ -37,6 +41,18 @@ export function OrderDrawer({
   const failed = order.status === "failed";
   const customer = customerLabel(order);
   const isPrint = order.fulfillment === "print";
+  const reopenable = isPrint && cancelable && REOPENABLE.has(order.status);
+  const coveredCents = order.coveredCents ?? 0;
+  const walletCents = order.creditsAppliedCents ?? Math.max(0, (order.totalCents ?? 0) - coveredCents);
+  const ledger = cancelLedgerFor({
+    totalCents: order.totalCents,
+    coveredCents,
+    printCents: order.subtotalCents,
+    shippingCents: isPrint ? order.shippingCents : null,
+    shippingLevel: order.shippingLevel,
+    taxCents: order.taxCents,
+    walletPaidCents: walletCents,
+  });
 
   async function resubmit() {
     setResubmitting(true);
@@ -102,6 +118,12 @@ export function OrderDrawer({
                     <RotateCcw className="h-4 w-4" aria-hidden />
                   )}
                   Resubmit to printer
+                </button>
+              ) : null}
+              {reopenable ? (
+                <button type="button" className="v2-btn-outline" onClick={() => setReopening(true)}>
+                  <Pencil className="h-4 w-4" aria-hidden />
+                  Reopen for edits
                 </button>
               ) : null}
               {cancelable ? (
@@ -229,12 +251,33 @@ export function OrderDrawer({
         </div>
       </Drawer>
 
+      {reopening ? (
+        <ReopenOrderModal
+          orderId={order.id}
+          title={order.projectTitle}
+          ledger={ledger}
+          customerLabel={customer}
+          onClose={() => setReopening(false)}
+          onReopened={(result) => {
+            setReopening(false);
+            setNotice({
+              tone: "good",
+              text:
+                result.refundedCents > 0
+                  ? `Reopened for edits: print job canceled and ${money(result.refundedCents)} returned to the customer's wallet.`
+                  : "Reopened for edits: print job canceled.",
+            });
+            onChanged();
+          }}
+        />
+      ) : null}
+
       {cancelling ? (
         <CancelOrderModal
           mode="admin"
           orderId={order.id}
           title={order.projectTitle}
-          totalCents={UNPAID.has(order.status) ? null : order.totalCents}
+          ledger={UNPAID.has(order.status) ? null : ledger}
           deadline={order.luluProductionDueAt}
           customerLabel={customer}
           onClose={() => setCancelling(false)}

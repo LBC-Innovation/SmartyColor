@@ -27,6 +27,8 @@ export type AdminUserOrderSummary = {
   luluProductionDueAt: string | null;
   /** The book before shipping and tax, as charged. */
   subtotalCents: number | null;
+  /** The shipping speed it was ordered with. */
+  shippingLevel?: string | null;
   shippingCents: number | null;
   taxCents: number | null;
   /** What Lulu charges us (printing, shipping and tax); null for print-at-home. */

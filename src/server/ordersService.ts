@@ -31,6 +31,7 @@ import { quoted, recordActivity } from "@/server/activityService";
 import { luluConfigured } from "@/server/lulu/config";
 import { pricePrintOrder } from "@/server/pricingService";
 import { purchaseCodeBookCoverage } from "@/server/purchaseCodesService";
+import { restoreCartFromOrder } from "@/server/cartsService";
 import type { AdminUserOrderSummary } from "@/lib/orders/adminTypes";
 import {
   cancelLuluPrintJob,
@@ -51,6 +52,7 @@ import { getSupabaseAuth } from "@/lib/supabase/service";
 import { sendEmail } from "@/server/email/resend";
 import { orderConfirmationEmail } from "@/server/email/orderConfirmationEmail";
 import { orderCanceledEmail } from "@/server/email/orderCanceledEmail";
+import { orderReopenedEmail } from "@/server/email/orderReopenedEmail";
 import { formatShippingAddress } from "@/lib/orders/shippingAddress";
 import {
   ADMIN_CANCELABLE_STATUSES,
@@ -107,6 +109,10 @@ type OrderRow = {
   project_id?: string | null;
   purchase_code_id?: string | null;
   covered_cents?: number | null;
+  subtotal_cents?: number | null;
+  shipping_cents?: number | null;
+  tax_cents?: number | null;
+  credits_applied?: number | null;
   print_products?: { name: string } | { name: string }[] | null;
 };
 
@@ -141,6 +147,10 @@ function mapSummary(row: OrderRow): BookOrderSummary {
     shippingLevel: row.shipping_level,
     totalCents: row.total_cents,
     coveredCents: row.covered_cents ?? 0,
+    printCents: row.subtotal_cents ?? null,
+    shippingCents: row.shipping_cents ?? null,
+    taxCents: row.tax_cents ?? null,
+    walletPaidCents: row.credits_applied ?? null,
     paymentMethod: row.payment_method,
     estimatedDeliveryMin: row.estimated_delivery_min,
     estimatedDeliveryMax: row.estimated_delivery_max,
@@ -175,6 +185,12 @@ function mapEvents(rows: EventRow[]): BookOrderEvent[] {
   }));
 }
 
+/** The order event that marks a paid order an admin canceled so the customer can change the book. */
+const REOPEN_EVENT_KIND = "admin_reopen";
+
+/** Paid orders an admin can reopen for edits: not yet in production at the printer. */
+const REOPENABLE_STATUSES: BookOrderStatus[] = ["paid", "failed", "submitted_to_lulu"];
+
 const EMPTY_ADDRESS: ShippingAddress = { name: "", street1: "", city: "", postcode: "", country_code: "", phone_number: "" };
 
 function mapDetail(row: OrderRow, events: EventRow[]): BookOrderDetail {
@@ -206,6 +222,8 @@ function mapDetail(row: OrderRow, events: EventRow[]): BookOrderDetail {
     luluPrintJobId: row.lulu_print_job_id,
     canceledAt: row.canceled_at ?? null,
     cancelReason: row.cancel_reason ?? null,
+    projectId: row.project_id ?? null,
+    reopenedForEdits: row.status === "canceled" && events.some((e) => e.kind === REOPEN_EVENT_KIND),
     timeline,
     events: mapEvents(events),
     deliveryExpectation: formatDeliveryExpectation(
@@ -1167,7 +1185,8 @@ export async function listOrdersForUser(userId: string): Promise<ApiResult<BookO
     .select(
       `
       id, user_id, product_id, project_title, page_count, blank_backs, lined_backs, status, fulfillment, payment_method,
-      total_cents, shipping_level, lulu_status_name, tracking_number, tracking_urls,
+      total_cents, subtotal_cents, shipping_cents, tax_cents, covered_cents, credits_applied,
+      shipping_level, lulu_status_name, tracking_number, tracking_urls,
       estimated_delivery_min, estimated_delivery_max, created_at, updated_at, paid_at,
       lulu_production_due_at, refunded_cents, first_page:print_pages->0,
       print_products ( name )
@@ -1265,12 +1284,13 @@ export async function getOrderForUser(
     .select(
       `
       id, user_id, product_id, project_title, page_count, blank_backs, lined_backs, status, fulfillment, payment_method,
-      total_cents, shipping_level, lulu_status_name, lulu_status_message,
+      total_cents, subtotal_cents, shipping_cents, tax_cents, covered_cents, credits_applied,
+      shipping_level, lulu_status_name, lulu_status_message,
       lulu_print_job_id, tracking_number, tracking_urls, carrier,
       estimated_delivery_min, estimated_delivery_max, estimated_dispatch_min,
       estimated_dispatch_max, contact_email, shipping_address, billing_address, is_gift, gift_note, cover_pdf_path, paid_at,
       submitted_to_lulu_at, shipped_at, delivered_at, created_at, updated_at,
-      lulu_production_due_at, refunded_cents, canceled_at, cancel_reason,
+      lulu_production_due_at, refunded_cents, canceled_at, cancel_reason, project_id,
       print_products ( name )
     `,
     )
@@ -1440,6 +1460,7 @@ function mapAdminOrder(row: AdminOrderRow): AdminUserOrderSummary {
     refundedCents: row.refunded_cents ?? null,
     luluProductionDueAt: row.lulu_production_due_at ?? null,
     subtotalCents: row.subtotal_cents ?? null,
+    shippingLevel: row.shipping_level ?? null,
     shippingCents: row.shipping_cents ?? null,
     taxCents: row.tax_cents ?? null,
     luluCostCents: row.lulu_cost_cents ?? null,
@@ -1452,7 +1473,7 @@ const ADMIN_ORDER_COLUMNS = `
       id, user_id, project_title, page_count, blank_backs, lined_backs, status, total_cents, created_at, contact_email,
       canceled_at, cancel_reason, refunded_cents, deleted_at, lulu_print_job_id, lulu_status_name,
       lulu_production_due_at, fulfillment, subtotal_cents, shipping_cents, tax_cents, lulu_cost_cents,
-      covered_cents, credits_applied, print_products ( name )
+      covered_cents, credits_applied, shipping_level, print_products ( name )
     `;
 
 export async function listOrdersForAdmin(
@@ -1531,6 +1552,12 @@ export async function cancelBookOrder(input: {
   userId?: string;
   actor: { kind: "customer" | "admin"; id: string };
   reason?: string | null;
+  /**
+   * Admin only: cancel so the customer can change the book and order it again. Same Lulu cancel
+   * and wallet refund (a package or code that paid for it is released by the cancel trigger), but
+   * only for a paid print order, and the history says it was reopened rather than canceled.
+   */
+  reopen?: boolean;
 }): Promise<ApiResult<CancelOrderResult>> {
   const db = getSupabaseAdmin();
   let query = db.from("book_orders").select("*").eq("id", input.orderId);
@@ -1545,7 +1572,9 @@ export async function cancelBookOrder(input: {
     return { data: null, error: { message: "The account that placed this order has been deleted, so it can't be canceled or refunded here." } };
   }
 
-  const reason = (input.reason ?? "").trim().slice(0, 1000) || null;
+  const note = (input.reason ?? "").trim().slice(0, 900) || null;
+  const reopen = input.reopen === true;
+  const reason = reopen ? `Reopened for edits${note ? `: ${note}` : ""}` : note;
   const status = order.status as BookOrderStatus;
   const isAdmin = input.actor.kind === "admin";
   const alreadyCanceled = status === "canceled";
@@ -1553,6 +1582,23 @@ export async function cancelBookOrder(input: {
     data: null,
     error: { message, code: "NOT_CANCELABLE" },
   });
+
+  if (reopen) {
+    if (!isAdmin) return { data: null, error: { message: "Only an admin can reopen an order", code: "FORBIDDEN" } };
+    if ((order.fulfillment ?? "print") !== "print") {
+      return notCancelable("Only printed books can be reopened for edits.");
+    }
+    if (status === "submitting_to_lulu") {
+      return notCancelable("This book is being sent to the printer right now. Try again in a minute.");
+    }
+    if (!REOPENABLE_STATUSES.includes(status)) {
+      return notCancelable(
+        status === "in_production" || status === "shipped" || status === "delivered"
+          ? "This book has already gone into production, so it can no longer be reopened."
+          : `An order that is ${statusLabel(status).toLowerCase()} can't be reopened; only paid orders not yet printed can.`,
+      );
+    }
+  }
 
   if (alreadyCanceled && (order.refunded_at || !order.paid_at || !order.credits_applied)) {
     return { data: { status: "canceled", refundedCents: 0 }, error: null };
@@ -1628,13 +1674,47 @@ export async function cancelBookOrder(input: {
       .from("book_orders")
       .update({
         lulu_status_name: "CANCELED",
-        lulu_status_message: isAdmin ? "Canceled by admin" : "Canceled by customer",
+        lulu_status_message: reopen ? "Reopened for edits by admin" : isAdmin ? "Canceled by admin" : "Canceled by customer",
         lulu_status_changed_at: new Date().toISOString(),
       })
       .eq("id", input.orderId);
   }
 
-  if (!alreadyCanceled) {
+  let restoredCartId: string | null = null;
+  if (reopen) {
+    // Back in the cart, so the studio opens the book where the customer left off.
+    const restored = await restoreCartFromOrder(input.orderId);
+    if (restored.error) console.error(`[orders] reopen ${input.orderId}: cart restore failed: ${restored.error.message}`);
+    restoredCartId = restored.data?.cartId ?? null;
+  }
+  if (reopen) {
+    const refund = refundedCents > 0 ? ` ${usdCents(refundedCents)} was returned to your wallet.` : "";
+    const covered = Number(order.covered_cents ?? 0) > 0 ? " Your package or code can pay for the book again." : "";
+    await appendOrderEvent(input.orderId, {
+      kind: REOPEN_EVENT_KIND,
+      title: "Reopened for edits",
+      detail: `Colorful Memories stopped the printer so you can change your book.${refund}${covered} ${restoredCartId ? "It's back in your cart: open it in the studio, make your changes, then order it again." : "Make your changes in the studio, then order it again."}`,
+      metadata: {
+        actorId: input.actor.id,
+        note,
+        refundedCents,
+        coveredCents: Number(order.covered_cents ?? 0),
+        luluPrintJobId: jobId,
+        canceledAtLulu,
+        previousStatus: status,
+        cartId: restoredCartId,
+      },
+    });
+    await recordActivity({
+      userId: order.user_id as string,
+      category: "orders",
+      type: "order_reopened",
+      description: `Order for ${quoted(order.project_title as string | null, "a printed book")} was reopened for edits${refundedCents > 0 ? ` and ${usdCents(refundedCents)} returned to the wallet` : ""}`,
+      referenceType: "book_order",
+      referenceId: input.orderId,
+      metadata: { actorId: input.actor.id, note, refundedCents, luluPrintJobId: jobId },
+    });
+  } else if (!alreadyCanceled) {
     const who = isAdmin ? "Canceled by Colorful Memories." : "You canceled this order.";
     const refund = refundedCents > 0 ? ` ${usdCents(refundedCents)} was returned to your wallet.` : "";
     await appendOrderEvent(input.orderId, {
@@ -1665,6 +1745,80 @@ export async function cancelBookOrder(input: {
 
 function usdCents(cents: number): string {
   return new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(cents / 100);
+}
+
+/**
+ * Emails the customer that their order was reopened for edits: what happened, where the money went,
+ * and how to change and reorder the book. Sent once per order; best effort.
+ */
+export async function sendOrderReopenedEmail(orderId: string): Promise<void> {
+  try {
+    const db = getSupabaseAdmin();
+    const { data: events } = await db
+      .from("book_order_events")
+      .select("kind, metadata")
+      .eq("order_id", orderId)
+      .in("kind", [REOPEN_EVENT_KIND, "reopen_email_sent"])
+      .order("occurred_at", { ascending: false });
+    if (!events?.some((e) => e.kind === REOPEN_EVENT_KIND)) return;
+    if (events.some((e) => e.kind === "reopen_email_sent")) return;
+    const reopened = (events.find((e) => e.kind === REOPEN_EVENT_KIND)?.metadata ?? {}) as {
+      note?: string | null;
+      cartId?: string | null;
+      coveredCents?: number;
+    };
+
+    const { data: order } = await db.from("book_orders").select("*").eq("id", orderId).maybeSingle();
+    if (!order || order.status !== "canceled" || !order.user_id) return;
+
+    let to = ((order.contact_email as string | null) ?? "").trim();
+    if (!to) {
+      const { data: auth } = await getSupabaseAuth().auth.admin.getUserById(order.user_id as string);
+      to = auth.user?.email?.trim() ?? "";
+    }
+    if (!to) return;
+
+    const origin = clientOrigin();
+    const album = order.project_id as string | null;
+    const ok = await sendEmail(
+      orderReopenedEmail({
+        to,
+        orderId,
+        title: (order.project_title as string | null)?.trim() || "Coloring book",
+        refundedCents: (order.refunded_cents as number | null) ?? 0,
+        coveredCents: Number(reopened.coveredCents ?? order.covered_cents ?? 0),
+        note: reopened.note?.trim() || null,
+        inCart: Boolean(reopened.cartId),
+        editUrl: album
+          ? `${origin}/studio?${new URLSearchParams({ album, book: "open" }).toString()}`
+          : `${origin}/studio`,
+        orderUrl: `${origin}/orders/${orderId}`,
+      }),
+    );
+    if (!ok) return;
+    await appendOrderEvent(orderId, {
+      kind: "reopen_email_sent",
+      title: "Email sent",
+      detail: "We emailed you how to change your book and order it again.",
+      metadata: { to },
+    });
+  } catch (e) {
+    console.error(`[orders] reopen email ${orderId} failed: ${e instanceof Error ? e.message : String(e)}`);
+  }
+}
+
+/** Admin: stop the print job, refund, and hand the book back to the customer to edit and reorder. */
+export async function reopenOrderForEdits(input: {
+  orderId: string;
+  adminId: string;
+  note?: string | null;
+}): Promise<ApiResult<CancelOrderResult>> {
+  return cancelBookOrder({
+    orderId: input.orderId,
+    actor: { kind: "admin", id: input.adminId },
+    reason: input.note,
+    reopen: true,
+  });
 }
 
 export async function cancelOrderAsAdmin(input: {

@@ -12,7 +12,7 @@ import { BookOrderCheckoutPanel } from "@/components/v2/orders/BookOrderCheckout
 import { AnswerKeyLinkControl } from "@/components/v2/answers/AnswerKeyLinkControl";
 import { OrderPlacedThanks } from "@/components/v2/orders/OrderPlacedThanks";
 import { CancelOrderButton, formatCancelDeadline } from "@/components/v2/orders/CancelCountdown";
-import { CancelOrderModal } from "@/components/v2/orders/CancelOrderModal";
+import { CancelOrderModal, cancelLedgerFor } from "@/components/v2/orders/CancelOrderModal";
 import { useCreditCheckoutReturn } from "@/components/v2/credits/useCreditCheckoutReturn";
 import { BookShippingAddressForm } from "@/components/v2/book-order/BookShippingAddressForm";
 import { V2Modal } from "@/components/v2/ui/V2Modal";
@@ -279,7 +279,37 @@ export function V2OrderDetailStudio({ orderId }: { orderId: string }) {
                 />
               ) : null}
 
-              {order.status === "canceled" ? (
+              {order.status === "canceled" && order.reopenedForEdits ? (
+                <section className="v2-panel mb-4 border-sky-200 bg-sky-50/80 p-4 sm:p-5">
+                  <h2 className="flex items-center gap-2 text-sm font-semibold uppercase tracking-wider text-sky-900">
+                    <Pencil className="h-4 w-4" aria-hidden />
+                    Reopened for changes
+                  </h2>
+                  <p className="mt-2 text-sm text-v2-ink">
+                    We stopped the printer so you can change your book. This copy won&apos;t be printed or shipped.
+                    {order.refundedCents
+                      ? ` ${formatCredits(order.refundedCents)} was returned to your wallet balance.`
+                      : ""}{" "}
+                    It&apos;s back in your cart, just as you left it: make your changes, then order it again.
+                  </p>
+                  {order.cancelReason && order.cancelReason !== "Reopened for edits" ? (
+                    <p className="mt-2 text-sm text-v2-muted">
+                      Note: “{order.cancelReason.replace(/^Reopened for edits:\s*/, "")}”
+                    </p>
+                  ) : null}
+                  <Link
+                    href={
+                      order.projectId
+                        ? `/studio?${new URLSearchParams({ album: order.projectId, book: "open" }).toString()}`
+                        : "/studio"
+                    }
+                    className="v2-btn-primary mt-4 inline-flex items-center gap-2"
+                  >
+                    <Pencil className="h-4 w-4" aria-hidden />
+                    Edit my book
+                  </Link>
+                </section>
+              ) : order.status === "canceled" ? (
                 <section className="v2-panel mb-4 border-gray-200 bg-gray-50 p-4 sm:p-5">
                   <h2 className="flex items-center gap-2 text-sm font-semibold uppercase tracking-wider text-v2-muted">
                     <XCircle className="h-4 w-4" aria-hidden />
@@ -514,7 +544,7 @@ export function V2OrderDetailStudio({ orderId }: { orderId: string }) {
         <CancelOrderModal
           orderId={order.id}
           title={order.projectTitle}
-          totalCents={order.totalCents != null ? order.totalCents - order.coveredCents : null}
+          ledger={cancelLedgerFor(order)}
           deadline={order.cancelDeadline}
           onClose={() => setCancelOpen(false)}
           onCanceled={(result) => {

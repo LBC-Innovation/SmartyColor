@@ -1,6 +1,9 @@
 import "server-only";
 import type { ApiResult } from "@/lib/api/types";
-import type { BookCart, BookCartInput, BookCartState, BookCartSummary } from "@/lib/orders/cartTypes";
+import type { BookCart, BookCartInput, BookCartPageEntry, BookCartState, BookCartSummary } from "@/lib/orders/cartTypes";
+import { isShippingLevel } from "@/lib/orders/shippingLevels";
+import type { DigitalBookPage } from "@/lib/orders/types";
+import { bindingIdForProduct } from "@/lib/print/bookBindings";
 import { getSupabaseAdmin } from "@/lib/supabase/service";
 import { photoAccess } from "@/server/libraryAccess";
 import { libraryPaths, signedReadUrls } from "@/server/storage/libraryFiles";
@@ -232,4 +235,97 @@ export async function deleteCart(userId: string, cartId: string): Promise<ApiRes
   const { error } = await db().from("book_order_carts").delete().eq("id", cartId).eq("user_id", userId);
   if (error && error.code !== "22P02") return err(error.message);
   return { data: { id: cartId }, error: null };
+}
+
+/**
+ * Puts a reopened order's book back in the customer's cart, so the studio picks it up where they
+ * left off: same album, format, cover, gift note, blank backs, shipping speed and picture fit. The
+ * pages themselves always come from the album. The proof isn't carried over, so the customer
+ * looks the book over again before paying. If the album already has a book in the cart (they
+ * started changing it), that one is kept as it is.
+ */
+export async function restoreCartFromOrder(orderId: string): Promise<ApiResult<{ cartId: string } | null>> {
+  const { data: order, error } = await db()
+    .from("book_orders")
+    .select("user_id, project_id, project_title, product_id, print_pages, cover_design, is_gift, gift_note, blank_backs, lined_backs, shipping_level, billing_address")
+    .eq("id", orderId)
+    .maybeSingle();
+  if (error) return err(error.message);
+  if (!order) return NOT_FOUND;
+  const userId = order.user_id as string | null;
+  const album = order.project_id as string | null;
+  const bindingId = bindingIdForProduct(order.product_id as string);
+  // Without the account or the album there is nothing to edit; the order page says so.
+  if (!userId || !album || !UUID.test(album) || !bindingId) return { data: null, error: null };
+  const availability = await albumAvailability(userId, [album]);
+  if (!availability?.open.has(album)) return { data: null, error: null };
+
+  const { data: existing, error: findError } = await db()
+    .from("book_order_carts")
+    .select("id")
+    .eq("user_id", userId)
+    .eq(ALBUM_PATH, album)
+    .order("updated_at", { ascending: false })
+    .limit(1);
+  if (findError) return err(findError.message);
+  if (existing?.[0]) return { data: { cartId: existing[0].id as string }, error: null };
+
+  const printed = (Array.isArray(order.print_pages) ? order.print_pages : []) as DigitalBookPage[];
+  const photos = printed.filter((p): p is Extract<DigitalBookPage, { kind: "photo" }> => p.kind === "photo");
+  // Revisions name the version printed; the cart (like the studio) names the album photo.
+  const revisionIds = [...new Set(photos.map((p) => p.revisionId).filter((id) => UUID.test(id)))];
+  const photoOf = new Map<string, string>();
+  if (revisionIds.length > 0) {
+    const { data: revisions } = await db()
+      .from("library_sheet_revisions")
+      .select("id, photo_id, storage_path")
+      .in("id", revisionIds);
+    for (const r of (revisions ?? []) as Row[]) photoOf.set(r.id as string, r.photo_id as string);
+  }
+  const pages: BookCartPageEntry[] = photos.flatMap((p) => {
+    const photoId = photoOf.get(p.revisionId);
+    if (!photoId) return [];
+    return [{
+      id: `${album}:${photoId}`,
+      kind: "photo" as const,
+      ...(p.rotation ? { rotation: p.rotation } : {}),
+      ...(p.mirrored ? { mirrored: true } : {}),
+    }];
+  });
+  const fit = photos[0]?.fit === "full" ? "full" : "framed";
+  const giftNote = typeof order.gift_note === "string" ? order.gift_note : "";
+  const shippingLevel = order.shipping_level as string | null;
+
+  const state: BookCartState & Record<string, unknown> = {
+    v: 1,
+    step: "review",
+    visited: ["book", "pages", "cover", "review"],
+    selectedProjectIds: [album],
+    bindingId,
+    bindingTouched: true,
+    pageFit: fit,
+    pageFitChosen: true,
+    ...(isShippingLevel(shippingLevel) ? { shippingLevel } : {}),
+    blankBacks: order.blank_backs === true,
+    linedBacks: order.lined_backs === true,
+    coverChoices: { title: true, layout: true },
+    pages,
+    removedIds: [],
+    coverDesign: order.cover_design ?? null,
+    shipDifferent: Boolean(order.billing_address),
+    isGift: order.is_gift === true,
+    giftNote,
+  };
+  const firstRevision = photos.find((p) => photoOf.has(p.revisionId))?.revisionId ?? null;
+  const created = await createCart(userId, {
+    title: (order.project_title as string | null) ?? "My coloring book",
+    step: "review",
+    bindingId,
+    pageCount: printed.filter((p) => !(p.kind === "blank" && p.back)).length,
+    photoCount: photos.length,
+    thumbRevisionId: firstRevision,
+    state,
+  });
+  if (created.error) return { data: null, error: created.error };
+  return { data: { cartId: created.data!.id }, error: null };
 }
