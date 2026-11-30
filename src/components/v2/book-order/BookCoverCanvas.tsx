@@ -9,6 +9,7 @@ import {
   COVER_FRONT_WIDTH_IN,
   coverFrontSafeBox,
   type BookCoverDesign,
+  type CoverSource,
 } from "@/lib/print/bookCover";
 import { drawFrontCover, type CoverRenderResult } from "@/lib/print/coverCanvas";
 import { cn } from "@/lib/cn";
@@ -20,7 +21,7 @@ const SPINNER_DELAY_MS = 250;
 
 type Props = {
   design: BookCoverDesign;
-  sources: string[];
+  sources: CoverSource[];
   bindingId: BookBindingId;
   /** Show where the printer trims and where text is safe. */
   showGuides?: boolean;

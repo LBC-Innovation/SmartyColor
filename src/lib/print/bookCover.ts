@@ -119,6 +119,14 @@ export const COVER_TEXT_MAX_LENGTH = 240;
 export const COVER_TEXT_SIZE_MIN_PT = 24;
 export const COVER_TEXT_SIZE_MAX_PT = 140;
 
+/** Where a photo sits in its grid tile when it overflows: 0 left/top, 0.5 centred, 1 right/bottom. */
+export const COVER_GRID_ALIGN_STOPS = [0, 0.5, 1] as const;
+export type CoverGridAlignStop = (typeof COVER_GRID_ALIGN_STOPS)[number];
+export type CoverGridAlign = { x: CoverGridAlignStop; y: CoverGridAlignStop };
+export const DEFAULT_GRID_ALIGN: CoverGridAlign = { x: 0.5, y: 0.5 };
+/** More than any book holds; keeps a hand-crafted draft from growing without bound. */
+const COVER_GRID_ALIGN_MAX_ENTRIES = 500;
+
 /** How far past "just fills the cover" the single cover photo can be zoomed. */
 export const COVER_PHOTO_ZOOM_MAX = 4;
 
@@ -135,6 +143,11 @@ export type BookCoverDesign = {
    */
   photoX: number;
   photoY: number;
+  /**
+   * Photo grid: where each photo sits in its tile, by wizard page id. Photos not
+   * listed are centred both ways.
+   */
+  gridAlign: Record<string, CoverGridAlign>;
   text: string;
   /** Print the title on the front. Off leaves the front without words (the spine and back are unchanged). */
   showTitle: boolean;
@@ -153,9 +166,27 @@ export type BookCoverDesign = {
   backgroundColor: string;
 };
 
+/** A picture drawn on the cover, with the page it came from (the grid aligns photos by page). */
+export type CoverSource = { pageId: string; src: string };
+
 export const DEFAULT_PHOTO_CROP = { photoZoom: 1, photoX: 0.5, photoY: 0.5 } as const;
 
 /** Pick the single cover photo; a different photo starts uncropped. */
+/** Where one photo sits in its grid tile. */
+export function coverGridAlignOf(design: BookCoverDesign, pageId: string): CoverGridAlign {
+  return design.gridAlign?.[pageId] ?? DEFAULT_GRID_ALIGN;
+}
+
+/** Set where photos sit in their grid tiles; centred photos are dropped from the map. */
+export function withGridAlign(design: BookCoverDesign, pageIds: string[], align: CoverGridAlign): BookCoverDesign {
+  const gridAlign = { ...design.gridAlign };
+  for (const id of pageIds) {
+    if (align.x === DEFAULT_GRID_ALIGN.x && align.y === DEFAULT_GRID_ALIGN.y) delete gridAlign[id];
+    else gridAlign[id] = { x: align.x, y: align.y };
+  }
+  return { ...design, gridAlign };
+}
+
 export function withCoverPhoto(design: BookCoverDesign, pageId: string): BookCoverDesign {
   return design.coverPageId === pageId
     ? { ...design, layout: "photo" }
@@ -179,6 +210,7 @@ export function defaultCoverDesign(text: string): BookCoverDesign {
     imageSource: "photos",
     coverPageId: null,
     ...DEFAULT_PHOTO_CROP,
+    gridAlign: {},
     text,
     showTitle: true,
     textColor: "#ffffff",
@@ -203,6 +235,26 @@ function color(value: unknown, fallback: string): string {
   return typeof value === "string" && HEX_COLOR.test(value) ? value.toLowerCase() : fallback;
 }
 
+function alignStop(value: unknown): CoverGridAlignStop {
+  return (COVER_GRID_ALIGN_STOPS as readonly unknown[]).includes(value) ? (value as CoverGridAlignStop) : 0.5;
+}
+
+function gridAlignMap(value: unknown): Record<string, CoverGridAlign> {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return {};
+  const out: Record<string, CoverGridAlign> = {};
+  let count = 0;
+  for (const [id, raw] of Object.entries(value as Record<string, unknown>)) {
+    if (count >= COVER_GRID_ALIGN_MAX_ENTRIES) break;
+    if (!id || id.length > 200 || !raw || typeof raw !== "object") continue;
+    const { x, y } = raw as Record<string, unknown>;
+    const align = { x: alignStop(x), y: alignStop(y) };
+    if (align.x === DEFAULT_GRID_ALIGN.x && align.y === DEFAULT_GRID_ALIGN.y) continue;
+    out[id] = align;
+    count += 1;
+  }
+  return out;
+}
+
 function clamp(value: unknown, min: number, max: number, fallback: number): number {
   return typeof value === "number" && Number.isFinite(value) ? Math.min(max, Math.max(min, value)) : fallback;
 }
@@ -218,6 +270,7 @@ export function normalizeCoverDesign(input: unknown): BookCoverDesign {
     photoZoom: clamp(d.photoZoom, 1, COVER_PHOTO_ZOOM_MAX, base.photoZoom),
     photoX: clamp(d.photoX, 0, 1, base.photoX),
     photoY: clamp(d.photoY, 0, 1, base.photoY),
+    gridAlign: gridAlignMap(d.gridAlign),
     text: typeof d.text === "string" ? d.text.slice(0, COVER_TEXT_MAX_LENGTH) : "",
     // Designs saved before the choice existed always printed their title.
     showTitle: d.showTitle !== false,
