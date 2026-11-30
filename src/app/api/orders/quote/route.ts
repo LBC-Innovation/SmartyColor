@@ -75,6 +75,8 @@ export async function POST(request: Request) {
     country_code: string;
   } | undefined;
   let resolvedPostcode: string | null = null;
+  /** What the quote was priced from, for the log. */
+  let addressSource: "address" | "zip" | "default" = "default";
 
   const addr = body.shippingAddress;
   // The street goes to Lulu only so it can suggest a corrected address; quotes don't depend on it.
@@ -84,6 +86,7 @@ export async function POST(request: Request) {
   if (addr && addr.city?.trim() && addr.postcode?.trim() && (addr.country_code ?? "US") === "US" && addr.state_code?.trim()) {
     const usPostcode = normalizeUsPostcode(addr.postcode) ?? addr.postcode.trim();
     resolvedPostcode = usPostcode;
+    addressSource = "address";
     shippingAddressOverride = {
       ...streetFields,
       city: addr.city.trim(),
@@ -93,6 +96,7 @@ export async function POST(request: Request) {
     };
   } else if (addr && addr.city?.trim() && addr.postcode?.trim() && addr.country_code && addr.country_code !== "US") {
     resolvedPostcode = addr.postcode.trim();
+    addressSource = "address";
     shippingAddressOverride = {
       ...streetFields,
       city: addr.city.trim(),
@@ -104,6 +108,7 @@ export async function POST(request: Request) {
     try {
       const location = await lookupUsPostcode(body.shippingPostcode);
       resolvedPostcode = location.postcode;
+      addressSource = "zip";
       shippingAddressOverride = {
         city: location.city,
         state_code: location.stateCode,
@@ -162,6 +167,28 @@ export async function POST(request: Request) {
     const delivery = choices?.find((c) => c.level === shippingLevel) ?? null;
     if (priced.error) throw new Error(priced.error.message);
     const { price } = priced.data;
+    // The book's main quote (not the per-format price checks), so a customer whose total moved can be
+    // traced: which part changed, and whether it was priced from a full address, a ZIP or the default.
+    if (body.withShipping) {
+      console.info(
+        JSON.stringify({
+          level: "info",
+          message: "Order quote",
+          userId: auth.user.id,
+          projectId,
+          bindingId: binding.id,
+          pageCount: body.pageCount,
+          shippingLevel: priced.data.shippingLevel,
+          addressSource,
+          stateCode: shippingAddressOverride?.state_code ?? null,
+          printCents: price.printPriceCents,
+          shippingCents: price.shippingCents,
+          taxCents: price.taxCents,
+          totalCents: price.totalCents,
+          coveredCents: coverage?.data?.coveredCents ?? null,
+        }),
+      );
+    }
     return jsonResult({
       data: {
         estimatedTotalCents: price.totalCents,
