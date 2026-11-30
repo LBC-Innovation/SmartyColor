@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import type { BookCoverDesign } from "@/lib/print/bookCover";
+import type { BookCoverDesign, CoverSource } from "@/lib/print/bookCover";
 import type { BookWizardPage, BookWizardPhotoPage } from "@/lib/print/bookWizardTypes";
 import { cachedImageUrl } from "@/lib/v2/imageCache";
 
@@ -59,10 +59,10 @@ export function useCoverPictures(pages: BookWizardPage[], imageSource: BookCover
   }, [photoPages, wantOriginals, originals]);
 }
 
-/** The picture URLs a design actually draws: all of them, the chosen one, or none. */
-export function coverSourcesFor(design: BookCoverDesign, pictures: CoverPicture[]): string[] {
+/** The pictures a design actually draws: all of them, the chosen one, or none. */
+export function coverSourcesFor(design: BookCoverDesign, pictures: CoverPicture[]): CoverSource[] {
   if (design.layout === "none") return [];
-  if (design.layout === "grid") return pictures.map((p) => p.src);
+  if (design.layout === "grid") return pictures.map((p) => ({ pageId: p.pageId, src: p.src }));
   const chosen = pictures.find((p) => p.pageId === design.coverPageId) ?? pictures[0];
-  return chosen ? [chosen.src] : [];
+  return chosen ? [{ pageId: chosen.pageId, src: chosen.src }] : [];
 }

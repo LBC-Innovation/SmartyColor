@@ -7,12 +7,15 @@ import { coverSourcesFor, type CoverPicture } from "@/components/v2/book-order/u
 import type { BookBindingSpec, BookBindingId } from "@/lib/print/bookBindings";
 import {
   COVER_FONTS,
+  COVER_FRONT_HEIGHT_IN,
+  COVER_FRONT_WIDTH_IN,
   COVER_MIN_PPI,
   COVER_PHOTO_ZOOM_MAX,
   COVER_TEXT_MAX_LENGTH,
   COVER_TEXT_SIZE_MAX_PT,
   COVER_TEXT_SIZE_MIN_PT,
   DEFAULT_PHOTO_CROP,
+  coverGridCells,
   coverPhotoSlack,
   withCoverPhoto,
   type BookCoverDesign,
@@ -20,6 +23,7 @@ import {
 } from "@/lib/print/bookCover";
 import { cn } from "@/lib/cn";
 import { CoverTitleSwitch } from "@/components/v2/book-order/CoverTitleSwitch";
+import { CoverGridAlignPicker } from "@/components/v2/book-order/CoverGridAlignPicker";
 
 type Props = {
   design: BookCoverDesign;
@@ -250,6 +254,10 @@ export function BookCoverDesigner({ design, onChange, binding, pictures, picture
   // Pin the photo the crop belongs to, so it isn't reset when that photo is picked again.
   const setCrop = (crop: PhotoCrop) => set({ ...crop, coverPageId: chosenId ?? design.coverPageId });
   const soft = hasPictures && !picturesLoading && lowestPpi != null && lowestPpi < COVER_MIN_PPI;
+  const grid = design.layout === "grid" && sources.length > 0;
+  const [alignId, setAlignId] = useState<string | null>(null);
+  const alignPageId = sources.some((s) => s.pageId === alignId) ? alignId : (sources[0]?.pageId ?? null);
+  const gridCells = grid ? coverGridCells(sources.length, COVER_FRONT_WIDTH_IN, COVER_FRONT_HEIGHT_IN) : [];
 
   return (
     <div className="grid gap-5 lg:grid-cols-[minmax(0,22rem)_1fr]">
@@ -274,6 +282,32 @@ export function BookCoverDesigner({ design, onChange, binding, pictures, picture
               }}
               className="w-full rounded-sm"
             />
+            {grid ? (
+              // Tap a tile on the cover to pick that photo for alignment.
+              <div className="absolute inset-0" aria-hidden>
+                {gridCells.map((cell, i) => {
+                  const on = sources[i].pageId === alignPageId;
+                  return (
+                    <button
+                      key={sources[i].pageId}
+                      type="button"
+                      tabIndex={-1}
+                      onClick={() => setAlignId(sources[i].pageId)}
+                      className={cn(
+                        "absolute transition",
+                        on ? "z-10 ring-2 ring-inset ring-white outline outline-2 -outline-offset-2 outline-v2-primary" : "hover:bg-white/15",
+                      )}
+                      style={{
+                        left: `${(cell.x / COVER_FRONT_WIDTH_IN) * 100}%`,
+                        top: `${(cell.y / COVER_FRONT_HEIGHT_IN) * 100}%`,
+                        width: `${(cell.width / COVER_FRONT_WIDTH_IN) * 100}%`,
+                        height: `${(cell.height / COVER_FRONT_HEIGHT_IN) * 100}%`,
+                      }}
+                    />
+                  );
+                })}
+              </div>
+            ) : null}
           </PhotoAdjuster>
         </div>
         {single ? (
@@ -380,6 +414,16 @@ export function BookCoverDesigner({ design, onChange, binding, pictures, picture
               </Choice>
             </div>
           </fieldset>
+        ) : null}
+
+        {grid ? (
+          <CoverGridAlignPicker
+            design={design}
+            onChange={onChange}
+            pictures={pictures}
+            selectedId={alignPageId}
+            onSelect={setAlignId}
+          />
         ) : null}
 
         {design.layout === "photo" ? (

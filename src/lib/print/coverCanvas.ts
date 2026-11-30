@@ -10,8 +10,10 @@ import {
   COVER_FRONT_WIDTH_IN,
   COVER_PRINT_PPI,
   coverFrontSafeBox,
+  coverGridAlignOf,
   coverGridCells,
   type BookCoverDesign,
+  type CoverSource,
 } from "@/lib/print/bookCover";
 import { POINTS_PER_INCH, type LayoutBox } from "@/lib/print/pageLayout";
 
@@ -87,8 +89,8 @@ function wrapLines(ctx: CanvasRenderingContext2D, text: string, maxWidth: number
 
 export type CoverRenderInput = {
   design: BookCoverDesign;
-  /** Picture URLs in book order (grid), or the one chosen picture (single photo). */
-  sources: string[];
+  /** Pictures in book order (grid), or the one chosen picture (single photo). */
+  sources: CoverSource[];
   bindingId: BookBindingId;
   /** Canvas width in pixels; the height follows the cover's proportions. */
   widthPx: number;
@@ -119,10 +121,8 @@ export async function drawFrontCover(
   let lowestPpi: number | null = null;
   let photoAspect: number | null = null;
   const single = design.layout === "photo";
-  // The grid always fills each cell centred; only the single photo can be zoomed and moved.
+  // Only the single photo can be zoomed and moved freely; grid photos snap to an edge or the middle.
   const zoom = single ? design.photoZoom : 1;
-  const focusX = single ? design.photoX : 0.5;
-  const focusY = single ? design.photoY : 0.5;
   const sources = design.layout === "none" ? [] : input.sources;
   if (sources.length > 0) {
     const cells =
@@ -132,7 +132,7 @@ export async function drawFrontCover(
     for (const [i, cell] of cells.entries()) {
       let picture: Picture;
       try {
-        picture = await loadPicture(sources[i], cell, zoom);
+        picture = await loadPicture(sources[i].src, cell, zoom);
       } catch {
         continue; // Leave the background showing rather than fail the whole cover.
       }
@@ -142,10 +142,11 @@ export async function drawFrontCover(
       const sw = cell.width / scale;
       const sh = cell.height / scale;
       if (single) photoAspect = src.width / src.height;
+      const align = single ? { x: design.photoX, y: design.photoY } : coverGridAlignOf(design, sources[i].pageId);
       ctx.drawImage(
         src,
-        (src.width - sw) * focusX,
-        (src.height - sh) * focusY,
+        (src.width - sw) * align.x,
+        (src.height - sh) * align.y,
         sw,
         sh,
         cell.x * pxPerIn,

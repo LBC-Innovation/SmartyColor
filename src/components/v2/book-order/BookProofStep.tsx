@@ -7,14 +7,14 @@ import { BookCoverCanvas } from "@/components/v2/book-order/BookCoverCanvas";
 import { BookPrintGuidesToggle } from "@/components/v2/book-order/BookPrintGuidesToggle";
 import { BookPrintPagePreview } from "@/components/v2/book-order/BookPrintPagePreview";
 import type { BookBindingId, BookBindingSpec } from "@/lib/print/bookBindings";
-import { bookOpenSpreads, type BookCoverDesign } from "@/lib/print/bookCover";
+import { bookOpenSpreads, type BookCoverDesign, type CoverSource } from "@/lib/print/bookCover";
 import type { BookWizardPage } from "@/lib/print/bookWizardTypes";
 
 type Props = {
   pages: BookWizardPage[];
   binding: BookBindingSpec;
   design: BookCoverDesign;
-  coverSources: string[];
+  coverSources: CoverSource[];
   /** Already confirmed for exactly this book (nothing changed since). */
   confirmed: boolean;
   onConfirmedChange: (confirmed: boolean) => void;
