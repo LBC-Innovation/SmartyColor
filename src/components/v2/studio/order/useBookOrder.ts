@@ -984,8 +984,18 @@ export function useBookOrder({
           ...book,
         });
         if (api.isError(updated)) {
-          setError(updated.error.message);
           setPlacing(false);
+          if (updated.error.code === "INVALID_STATE") {
+            // The order is past draft already: an earlier try confirmed it on the server but the reply
+            // never reached us (a dropped connection during the slow confirm). The order page shows
+            // where it stands and its checkout panel takes the payment from here.
+            console.error(`[order] draft ${orderId} is no longer a draft; opening its order page`);
+            void refreshUser();
+            await closeCart();
+            router.push(`/orders/${orderId}`);
+            return false;
+          }
+          setError(updated.error.message);
           return false;
         }
       } else {
