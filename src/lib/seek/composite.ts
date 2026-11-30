@@ -8,9 +8,12 @@ import type { SeekCheckEntry, SeekItemWithImage } from "@/lib/seek/types";
  * item) and stay exactly as crisp as the reference.
  */
 
-/** Item size as a share of the page width, per item (a little variety so pastes do not look stamped). */
-const MIN_WIDTH_SHARE = 0.1;
-const MAX_WIDTH_SHARE = 0.14;
+/**
+ * Item size as a share of the page width, per item (a little variety so pastes do not look
+ * stamped). Kept small: a big paste in the emptiest spot is the first thing a player sees.
+ */
+const MIN_WIDTH_SHARE = 0.07;
+const MAX_WIDTH_SHARE = 0.09;
 /** Coarse grid the page is measured on. */
 const GRID = 32;
 /** Page margin kept clear, as a share of the page. */
@@ -99,7 +102,7 @@ export async function compositeSeekItems(input: {
     const failed: SeekCheckEntry = { itemId: item.id, found: false, box: null, method: "composited" };
     try {
       const target = Math.round(width * (MIN_WIDTH_SHARE + random() * (MAX_WIDTH_SHARE - MIN_WIDTH_SHARE)));
-      const angle = (random() * 2 - 1) * 14;
+      const angle = (random() * 2 - 1) * 22;
       // Trim the reference's blank margin so the size is the object's, then set it on white.
       const trimmed = await sharp(Buffer.from(item.base64, "base64"))
         .flatten({ background: "#ffffff" })

@@ -1,5 +1,5 @@
 import type { PrintPrefs } from "@/lib/print/settings";
-import type { SeekCheck, SeekItemWithImage } from "@/lib/seek/types";
+import type { SeekCheck, SeekDifficulty, SeekItemWithImage } from "@/lib/seek/types";
 import type { GeneratedSheet } from "@/lib/session/types";
 
 export { PHOTO_UPLOAD_MAX_BYTES } from "@/lib/photo/payloadBudget";
@@ -22,6 +22,8 @@ export type PhotoColoringGenerateRequest = {
   designTheme?: string | null;
   /** Seek & Find items to hide on this page, with their reference images (library albums only). */
   seekItems?: SeekItemWithImage[];
+  /** The book's Seek & Find difficulty: how well the items are camouflaged in the scene. */
+  seekDifficulty?: SeekDifficulty | null;
   /** When the request started (ms since epoch); the Seek & Find redraw is skipped once too much of the time budget is gone. */
   seekStartedAt?: number;
 };

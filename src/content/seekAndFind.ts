@@ -3,16 +3,16 @@ import type { SeekDifficulty } from "@/lib/seek/types";
 /** Customer copy for the Seek & Find game book: the wizard step, the album settings and the page row. */
 export const SEEK_WIZARD = {
   heading: "Make it a Seek & Find game",
-  intro: "Hide little things in every page. Kids color and hunt.",
+  intro: "Every page becomes a busy hidden-picture scene starring your people. Kids color and hunt.",
   groupLabel: "Seek & Find difficulty",
   note: "Free for now. Every item is hidden in your pages, and a page at the front lists what to find.",
   none: { title: "No game", sub: "Just coloring pages." },
   options: {
-    easy: { title: "Easy", sub: "Exactly 1 hidden item on every page." },
-    medium: { title: "Medium", sub: "1 to 3 hidden items on every page." },
+    easy: { title: "Easy", sub: "1 hidden item on every page, tucked in for little hunters." },
+    medium: { title: "Medium", sub: "2 hidden items on every page, blended into the scene." },
     challenging: {
       title: "Challenging",
-      sub: "Up to 3 on most pages, a few with none, and a few with up to 6.",
+      sub: "3 hidden items on every page, cleverly camouflaged.",
     },
   } satisfies Record<SeekDifficulty, { title: string; sub: string }>,
   saveFailed: "We couldn't save the game. Please try again.",

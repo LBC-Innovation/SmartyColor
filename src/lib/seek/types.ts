@@ -12,18 +12,14 @@ export function isSeekDifficulty(value: unknown): value is SeekDifficulty {
 }
 
 /**
- * How many items a page gets, per difficulty.
- * - easy: exactly 1 on every page.
- * - medium: 1–3 on every page.
- * - challenging: 0–3 on most pages, about 1 in 8 pages empty, about 1 in 10 with 4–6.
+ * How many items a page gets, per difficulty: the same number on every page of the book, so the
+ * game is spread evenly (no crowded pages, no empty ones). Difficulty also sets how well the items
+ * are camouflaged in the scene (see seekScenePromptBlock).
  */
-export const SEEK_PAGE_RULES: Record<
-  SeekDifficulty,
-  { min: number; max: number; emptyShare: number; bigShare: number; bigMax: number }
-> = {
-  easy: { min: 1, max: 1, emptyShare: 0, bigShare: 0, bigMax: 1 },
-  medium: { min: 1, max: 3, emptyShare: 0, bigShare: 0, bigMax: 3 },
-  challenging: { min: 0, max: 3, emptyShare: 1 / 8, bigShare: 1 / 10, bigMax: 6 },
+export const SEEK_PAGE_RULES: Record<SeekDifficulty, { perPage: number }> = {
+  easy: { perPage: 1 },
+  medium: { perPage: 2 },
+  challenging: { perPage: 3 },
 };
 
 export type SeekItemStatus = "draft" | "approved" | "retired";
