@@ -34,6 +34,7 @@ import {
   Switch,
 } from "@/components/v2/admin/ui";
 import { useUrlParam } from "@/components/v2/admin/useUrlParam";
+import { HideStaffToggle, useHideStaff } from "@/components/v2/admin/staffFilter";
 
 // --- Labels -------------------------------------------------------------------------------------
 
@@ -159,10 +160,16 @@ export function FilesStudio() {
   const [filter, setFilter] = useState<LogFilter>("all");
   const [query, setQuery] = useState("");
   const [openId, setOpenId] = useUrlParam("event");
+  const [hideStaff] = useHideStaff();
+  const [loadedHideStaff, setLoadedHideStaff] = useState(hideStaff);
+  if (loadedHideStaff !== hideStaff) {
+    setLoadedHideStaff(hideStaff);
+    setLoading(true);
+  }
 
   useEffect(() => {
     let alive = true;
-    void api.adminFilesReport({ days: period === "all" ? "all" : Number(period), thumbnails: thumbs }).then((r) => {
+    void api.adminFilesReport({ days: period === "all" ? "all" : Number(period), thumbnails: thumbs, hideStaff }).then((r) => {
       if (!alive) return;
       setLoading(false);
       if (api.isError(r)) setError(r.error);
@@ -174,7 +181,7 @@ export function FilesStudio() {
     return () => {
       alive = false;
     };
-  }, [period, thumbs, tick]);
+  }, [period, thumbs, hideStaff, tick]);
 
   const reload = (change?: () => void) => {
     setLoading(true);
@@ -218,6 +225,7 @@ export function FilesStudio() {
               { id: "all", label: "All time" },
             ]}
           />
+          <HideStaffToggle />
           <RefreshButton onClick={() => reload()} loading={loading} />
         </>
       }
@@ -245,15 +253,17 @@ export function FilesStudio() {
 
   const { storage, totals, daily } = report;
   const periodText = PERIOD_LABEL[period];
-  const usedGb = storage.bytes / GB;
+  // The plan's allowance and bill count the whole bucket, even with staff hidden.
+  const staffHidden = report.staff === "hidden";
+  const usedGb = storage.plan.bytes / GB;
   const planShare = storage.includedGb > 0 ? (usedGb / storage.includedGb) * 100 : null;
   const billableGb = Math.max(0, usedGb - storage.includedGb);
   const monthlyBill = billableGb * storage.usdPerGbMonth;
   const monthlyList = usedGb * storage.usdPerGbMonth;
-  const perDayBytes = storage.added30dBytes / 30;
-  const roomBytes = storage.includedGb * GB - storage.bytes;
+  const perDayBytes = storage.plan.added30dBytes / 30;
+  const roomBytes = storage.includedGb * GB - storage.plan.bytes;
   const daysToFull = perDayBytes > 0 && roomBytes > 0 ? Math.round(roomBytes / perDayBytes) : null;
-  const inYearGb = (storage.bytes + perDayBytes * 365) / GB;
+  const inYearGb = (storage.plan.bytes + perDayBytes * 365) / GB;
 
   const attempted = totals.uploadsSucceeded + totals.uploadsFailed + totals.uploadsAbandoned;
   const successRate = attempted ? (totals.uploadsSucceeded / attempted) * 100 : null;
@@ -371,6 +381,17 @@ export function FilesStudio() {
 
       {error ? <ErrorPanel>Couldn&apos;t refresh: {error.message}</ErrorPanel> : null}
 
+      {report.staff === "hidden" ? (
+        <Callout tone="info" title="Staff files and activity are left out">
+          Storage, the log and the charts count customers only. The plan allowance, monthly cost and growth forecast still count
+          every file, since the storage bill does.
+        </Callout>
+      ) : report.staff === "unavailable" ? (
+        <Callout tone="warning" title="Staff can't be hidden here yet">
+          Database migration 0056 needs to be applied first, so this page still shows everyone.
+        </Callout>
+      ) : null}
+
       {planShare != null && planShare >= 80 ? (
         <Callout
           tone={planShare >= 100 ? "critical" : "warning"}
@@ -418,7 +439,11 @@ export function FilesStudio() {
             label="Space used"
             value={fileSize(storage.bytes)}
             tone={planShare != null && planShare >= 100 ? "bad" : "default"}
-            sub={planShare != null ? `${percent(planShare, 0)} of the ${storage.includedGb} GB your plan includes` : "No plan allowance set"}
+            sub={
+              planShare != null
+                ? `${staffHidden ? `All files ${fileSize(storage.plan.bytes)}: ` : ""}${percent(planShare, 0)} of the ${storage.includedGb} GB your plan includes`
+                : "No plan allowance set"
+            }
           />
           <KpiTile
             label="Files stored"

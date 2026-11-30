@@ -4,7 +4,6 @@ import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { DataTable, type Column } from "@/components/v2/admin/DataTable";
 import { count, money, percent, signedMoney } from "@/components/v2/admin/format";
 import {
-  AttentionList,
   Callout,
   DefinitionList,
   EmptyState,
@@ -18,8 +17,8 @@ import {
   SegmentedControl,
   TabPanel,
   Tabs,
-  type AttentionItemData,
 } from "@/components/v2/admin/ui";
+import { HideStaffToggle, useHideStaff } from "@/components/v2/admin/staffFilter";
 import { useUrlParam } from "@/components/v2/admin/useUrlParam";
 import { V2FinanceCashChart } from "@/components/v2/finance/V2FinanceCashChart";
 import { V2FinanceCosts, V2FinanceSettingsForm } from "@/components/v2/finance/V2FinanceCosts";
@@ -97,10 +96,17 @@ export function V2FinanceStudio() {
   const [error, setError] = useState<string | null>(null);
   const [tabParam, setTabParam] = useUrlParam("tab");
   const tab: TabId = TABS.some((t) => t.id === tabParam) ? (tabParam as TabId) : "products";
-
-  const load = useCallback(async (r: { from: string; to: string }) => {
+  const [hideStaff] = useHideStaff();
+  /** The staff choice the last request was made with: a change shows the loading state until it answers. */
+  const [loadedHideStaff, setLoadedHideStaff] = useState(hideStaff);
+  if (loadedHideStaff !== hideStaff) {
+    setLoadedHideStaff(hideStaff);
     setLoading(true);
-    const result = await api.adminGetFinance(r);
+  }
+
+  const load = useCallback(async (r: { from: string; to: string }, hide: boolean) => {
+    setLoading(true);
+    const result = await api.adminGetFinance(r, { hideStaff: hide });
     setLoading(false);
     if (api.isError(result)) setError(result.error.message);
     else {
@@ -111,7 +117,7 @@ export function V2FinanceStudio() {
 
   useEffect(() => {
     let cancelled = false;
-    void api.adminGetFinance(range).then((result) => {
+    void api.adminGetFinance(range, { hideStaff }).then((result) => {
       if (cancelled) return;
       setLoading(false);
       if (api.isError(result)) setError(result.error.message);
@@ -123,7 +129,7 @@ export function V2FinanceStudio() {
     return () => {
       cancelled = true;
     };
-  }, [range]);
+  }, [range, hideStaff]);
 
   function choose(id: PresetId) {
     setPreset(id);
@@ -138,7 +144,7 @@ export function V2FinanceStudio() {
     setRange((r) => ({ ...r, [part]: value }));
   }
 
-  const reload = () => void load(range);
+  const reload = () => void load(range, hideStaff);
 
   return (
     <>
@@ -166,6 +172,7 @@ export function V2FinanceStudio() {
                 onChange={(e) => setCustom("to", e.target.value)}
               />
             </div>
+            <HideStaffToggle />
             <RefreshButton onClick={reload} loading={loading} />
           </>
         }
@@ -184,7 +191,7 @@ export function V2FinanceStudio() {
           ) : null}
 
           <Kpis report={report} />
-          <Insights report={report} />
+          <GoodNews report={report} />
 
           <Section
             title="Cash in vs. cash out"
@@ -287,40 +294,14 @@ function Kpis({ report }: { report: FinanceReport }) {
   );
 }
 
-function Insights({ report }: { report: FinanceReport }) {
-  const [showAll, setShowAll] = useState(false);
-  // Critical and warning findings are alerts in the Alerts column; this keeps the notes.
-  const actionable = report.insights.filter((i) => i.tone === "info");
+/** Findings that need you (including notes on the period) are in the Alerts column; this keeps the good news. */
+function GoodNews({ report }: { report: FinanceReport }) {
   const good = report.insights.filter((i) => i.tone === "good");
-  if (actionable.length === 0 && good.length === 0) return null;
-  const items: AttentionItemData[] = actionable.map((i) => ({
-    tone: i.tone === "critical" ? "critical" : i.tone === "warning" ? "warning" : "info",
-    title: i.title,
-    detail: i.detail,
-  }));
-  const rank = { critical: 0, warning: 1, info: 2 } as const;
-  const sorted = [...items].sort((a, b) => rank[a.tone] - rank[b.tone]);
-  const shown = showAll ? sorted : sorted.slice(0, 5);
+  if (good.length === 0) return null;
   return (
-    <Section
-      title="Notes on this period"
-      action={
-        sorted.length > 5 ? (
-          <button type="button" className="text-sm font-semibold text-v2-link hover:underline" onClick={() => setShowAll((v) => !v)}>
-            {showAll ? "Show fewer" : `Show all ${sorted.length}`}
-          </button>
-        ) : null
-      }
-    >
-      <div className="space-y-3">
-        {shown.length ? <AttentionList items={shown} /> : null}
-        {good.length ? (
-          <Callout tone="good" title={good[0].title}>
-            {good.length > 1 ? good.map((g) => g.title).slice(1).join(" · ") : good[0].detail}
-          </Callout>
-        ) : null}
-      </div>
-    </Section>
+    <Callout tone="good" title={good[0].title}>
+      {good.length > 1 ? good.map((g) => g.title).slice(1).join(" · ") : good[0].detail}
+    </Callout>
   );
 }
 

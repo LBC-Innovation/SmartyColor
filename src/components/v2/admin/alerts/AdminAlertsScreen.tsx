@@ -124,7 +124,7 @@ function AlertDetail({ alertKey }: { alertKey: string }) {
         <span className={cn("absolute inset-y-0 left-0 w-1", read ? "bg-gray-300" : t.bar)} aria-hidden />
         <div className="flex flex-wrap items-center gap-2 text-sm">
           <Icon className={cn("h-5 w-5", t.iconClass)} aria-hidden />
-          <StatusPill tone={alert.tone === "critical" ? "bad" : "warn"}>{t.label}</StatusPill>
+          <StatusPill tone={alert.tone === "critical" ? "bad" : alert.tone === "warning" ? "warn" : "info"}>{t.label}</StatusPill>
           <span className="font-semibold text-v2-muted">{SOURCE_LABEL[alert.source]}</span>
           {alert.at ? (
             <time dateTime={alert.at} title={fullDateTime(alert.at)} className="text-v2-muted">

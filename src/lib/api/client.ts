@@ -726,8 +726,12 @@ export function adminGuestCosts(): Promise<ApiResult<GuestCostsReport>> {
   return request<GuestCostsReport>("/admin/guests");
 }
 
-export function adminFilesReport(options: { days: number | "all"; thumbnails: boolean }): Promise<ApiResult<FilesReport>> {
-  const qs = new URLSearchParams({ days: String(options.days), ...(options.thumbnails ? { thumbs: "1" } : {}) });
+export function adminFilesReport(options: { days: number | "all"; thumbnails: boolean; hideStaff?: boolean }): Promise<ApiResult<FilesReport>> {
+  const qs = new URLSearchParams({
+    days: String(options.days),
+    ...(options.thumbnails ? { thumbs: "1" } : {}),
+    ...(options.hideStaff ? { staff: "hide" } : {}),
+  });
   return request<FilesReport>(`/admin/files?${qs}`);
 }
 
@@ -943,10 +947,15 @@ export function adminUpdatePrice(
   });
 }
 
+/** Staff accounts (any permission), for hiding their activity on admin pages. */
+export function adminStaffIds(): Promise<ApiResult<{ ids: string[] }>> {
+  return request<{ ids: string[] }>("/admin/staff");
+}
+
 // --- Financials (/admin/finance) ---
 
-export function adminGetFinance(range: { from: string; to: string }): Promise<ApiResult<FinanceReport>> {
-  const q = new URLSearchParams(range);
+export function adminGetFinance(range: { from: string; to: string }, options: { hideStaff?: boolean } = {}): Promise<ApiResult<FinanceReport>> {
+  const q = new URLSearchParams({ ...range, ...(options.hideStaff ? { staff: "hide" } : {}) });
   return request<FinanceReport>(`/admin/finance?${q.toString()}`);
 }
 

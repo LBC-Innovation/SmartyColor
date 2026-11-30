@@ -16,6 +16,7 @@ import {
   type SeriesPoint,
 } from "@/lib/finance/types";
 import { getSupabaseAdmin } from "@/lib/supabase/service";
+import { loadStaffUserIds } from "@/server/staffAccounts";
 
 /**
  * Builds the financials report from what the app already records:
@@ -103,6 +104,7 @@ type LedgerRow = {
 
 type OrderRow = {
   id: string;
+  user_id: string | null;
   status: string;
   fulfillment: string;
   product_id: string;
@@ -273,10 +275,19 @@ function toSettings(row: SettingsRow | null): FinanceSettings {
   };
 }
 
-async function loadDataset(aiFrom: number, aiTo: number): Promise<{ data: Dataset; setupComplete: boolean }> {
+/**
+ * Loads every row the report works from. With `exclude` (staff accounts), their wallet history,
+ * orders, top-ups, packages, refunds, sign-ups and AI calls are left out, as if they never used the app.
+ */
+async function loadDataset(
+  aiFrom: number,
+  aiTo: number,
+  exclude: Set<string> | null = null,
+): Promise<{ data: Dataset; setupComplete: boolean }> {
   const db = getSupabaseAdmin();
+  const kept = (id: string | null | undefined) => !exclude || !id || !exclude.has(id);
 
-  const [ledger, orders, sessions, packages, prices, profiles, aiDays, costsRes, settingsRes, refundsRes] = await Promise.all([
+  const [allLedger, allOrders, allSessions, allPackages, prices, allProfiles, aiDays, costsRes, settingsRes, refundsRes, staffAi] = await Promise.all([
     fetchAll<LedgerRow>((from, to) =>
       db
         .from("credit_ledger")
@@ -289,7 +300,7 @@ async function loadDataset(aiFrom: number, aiTo: number): Promise<{ data: Datase
       db
         .from("book_orders")
         .select(
-          "id, status, fulfillment, product_id, price_sku, credits_applied, covered_cents, lulu_cost_cents, paid_at, submitted_to_lulu_at, canceled_at, refunded_at",
+          "id, user_id, status, fulfillment, product_id, price_sku, credits_applied, covered_cents, lulu_cost_cents, paid_at, submitted_to_lulu_at, canceled_at, refunded_at",
         )
         .order("created_at", { ascending: true })
         .range(from, to),
@@ -311,8 +322,8 @@ async function loadDataset(aiFrom: number, aiTo: number): Promise<{ data: Datase
         .range(from, to),
     ),
     db.from("price_items").select("sku, category, name, unit_cost_cents, ai_operation").order("sort_order"),
-    fetchAll<{ created_at: string }>((from, to) =>
-      db.from("profiles").select("created_at").order("created_at", { ascending: true }).range(from, to),
+    fetchAll<{ id: string; created_at: string }>((from, to) =>
+      db.from("profiles").select("id, created_at").order("created_at", { ascending: true }).range(from, to),
     ),
     db.rpc("finance_ai_cost_daily", {
       p_from: new Date(aiFrom).toISOString(),
@@ -331,8 +342,26 @@ async function loadDataset(aiFrom: number, aiTo: number): Promise<{ data: Datase
       .from("card_refunds")
       .select("user_id, kind, amount_cents, cancels_package, created_at, completed_at")
       .eq("status", "succeeded"),
+    // The daily AI totals don't say whose calls they were, so staff calls are taken back out below.
+    exclude && exclude.size
+      ? fetchAll<{ at: string; operation: string; total_cost_usd: string | number | null }>((from, to) =>
+          db
+            .from("vision_usage_events")
+            .select("at, operation, total_cost_usd")
+            .in("user_id", [...exclude])
+            .gte("at", new Date(aiFrom).toISOString())
+            .lt("at", new Date(aiTo).toISOString())
+            .order("at", { ascending: true })
+            .range(from, to),
+        )
+      : Promise.resolve([]),
   ]);
-  const cardRefunds = refundsRes.error ? [] : ((refundsRes.data ?? []) as CardRefundRow[]);
+  const ledger = allLedger.filter((e) => kept(e.user_id));
+  const orders = allOrders.filter((o) => kept(o.user_id));
+  const sessions = allSessions.filter((s) => kept(s.user_id));
+  const packages = allPackages.filter((p) => kept(p.created_by));
+  const profiles = allProfiles.filter((p) => kept(p.id));
+  const cardRefunds = (refundsRes.error ? [] : ((refundsRes.data ?? []) as CardRefundRow[])).filter((r) => kept(r.user_id));
 
   // 0023 not applied yet: show what the app records, without entered costs.
   const setupComplete = !costsRes.error && !settingsRes.error && !aiDays.error;
@@ -587,14 +616,27 @@ async function loadDataset(aiFrom: number, aiTo: number): Promise<{ data: Datase
     });
   }
 
+  const staffAiByDay = new Map<string, { calls: number; usd: number }>();
+  for (const r of staffAi) {
+    const key = `${r.at.slice(0, 10)}|${r.operation}`;
+    const cur = staffAiByDay.get(key) ?? { calls: 0, usd: 0 };
+    cur.calls += 1;
+    cur.usd += num(r.total_cost_usd);
+    staffAiByDay.set(key, cur);
+  }
   const aiCosts: AiCost[] = aiDays.error
     ? []
-    : (aiDays.data as AiDayRow[]).map((r) => ({
-        at: Date.parse(`${r.day}T00:00:00Z`),
-        sku: skuForOperation.get(r.operation) ?? UNMAPPED_AI,
-        calls: Number(r.calls),
-        cents: num(r.cost_usd) * 100,
-      }));
+    : (aiDays.data as AiDayRow[])
+        .map((r) => {
+          const staff = staffAiByDay.get(`${String(r.day).slice(0, 10)}|${r.operation}`);
+          return {
+            at: Date.parse(`${r.day}T00:00:00Z`),
+            sku: skuForOperation.get(r.operation) ?? UNMAPPED_AI,
+            calls: Number(r.calls) - (staff?.calls ?? 0),
+            cents: Math.max(0, num(r.cost_usd) - (staff?.usd ?? 0)) * 100,
+          };
+        })
+        .filter((c) => c.calls > 0 || c.cents > 0);
 
   return {
     setupComplete,
@@ -837,7 +879,7 @@ function startOfUtcDay(ms: number): number {
   return Math.floor(ms / DAY_MS) * DAY_MS;
 }
 
-export type RangeInput = { from?: string | null; to?: string | null };
+export type RangeInput = { from?: string | null; to?: string | null; excludeStaff?: boolean };
 
 /**
  * Inclusive YYYY-MM-DD dates → [from, to) in ms. Defaults to the last 30 days.
@@ -911,7 +953,7 @@ function usd(cents: number): string {
 }
 
 function buildInsights(
-  report: Omit<FinanceReport, "insights" | "costs" | "settings" | "setupComplete" | "generatedAt">,
+  report: Omit<FinanceReport, "insights" | "costs" | "settings" | "setupComplete" | "staffHidden" | "generatedAt">,
   d: Dataset,
 ): Insight[] {
   const out: Insight[] = [];
@@ -1071,7 +1113,8 @@ export async function getFinanceReport(input: RangeInput): Promise<ApiResult<Fin
   let loaded: Awaited<ReturnType<typeof loadDataset>>;
   try {
     // Every AI cost on record: cash on hand and all-time ratios look past the range.
-    loaded = await loadDataset(0, Date.now() + DAY_MS);
+    const exclude = input.excludeStaff ? await loadStaffUserIds() : null;
+    loaded = await loadDataset(0, Date.now() + DAY_MS, exclude);
   } catch (e) {
     const message = e instanceof Error ? e.message : "Could not load financial data";
     log("error", "finance report failed", { message });
@@ -1139,7 +1182,7 @@ export async function getFinanceReport(input: RangeInput): Promise<ApiResult<Fin
       totalUsers: d.signups.length,
       everPaidUsers: d.firstTopUpAt.size,
     },
-  } satisfies Omit<FinanceReport, "insights" | "costs" | "settings" | "setupComplete" | "generatedAt">;
+  } satisfies Omit<FinanceReport, "insights" | "costs" | "settings" | "setupComplete" | "staffHidden" | "generatedAt">;
 
   return {
     data: {
@@ -1148,6 +1191,7 @@ export async function getFinanceReport(input: RangeInput): Promise<ApiResult<Fin
       costs: d.costs,
       settings: d.settings,
       setupComplete: loaded.setupComplete,
+      staffHidden: Boolean(input.excludeStaff),
       generatedAt: new Date().toISOString(),
     },
     error: null,

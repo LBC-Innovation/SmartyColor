@@ -197,5 +197,7 @@ export type FinanceReport = {
   settings: FinanceSettings;
   /** False until migration 0023 is applied; costs and settings are then empty/defaults. */
   setupComplete: boolean;
+  /** True when staff accounts' activity was left out (?staff=hide). */
+  staffHidden: boolean;
   generatedAt: string;
 };

@@ -31,6 +31,7 @@ import {
   Tabs,
 } from "@/components/v2/admin/ui";
 import { useAdminAlerts } from "@/components/v2/admin/AdminShell";
+import { HideStaffToggle, useHideStaff } from "@/components/v2/admin/staffFilter";
 import { authedFetch } from "@/lib/api/client";
 import type { VisionCostSessionSnapshot, VisionErrorEvent, VisionErrorKind, VisionUsageEvent } from "@/lib/visionCost/types";
 import type { VisionPersistedSummary, VisionPeriodTotals } from "@/lib/visionCost/store";
@@ -89,16 +90,17 @@ export function AiUsageStudio() {
   const [tab, setTab] = useState<"failures" | "calls">("failures");
   /** When the data was fetched: "the last 24 hours" counts back from here. */
   const [loadedAt, setLoadedAt] = useState(0);
+  const [hideStaff] = useHideStaff();
 
   const fetchData = useCallback(async (): Promise<{ data: Payload | null; error: string | null }> => {
     try {
-      const res = await authedFetch("/api/vision-costs", { cache: "no-store" });
+      const res = await authedFetch(`/api/vision-costs${hideStaff ? "?staff=hide" : ""}`, { cache: "no-store" });
       if (!res.ok) return { data: null, error: `Couldn't load AI usage (${res.status}).` };
       return { data: (await res.json()) as Payload, error: null };
     } catch (err) {
       return { data: null, error: err instanceof Error ? err.message : "Couldn't load AI usage." };
     }
-  }, []);
+  }, [hideStaff]);
 
   useEffect(() => {
     let alive = true;
@@ -160,6 +162,7 @@ export function AiUsageStudio() {
       actions={
         <>
           {persisted ? <SegmentedControl options={PERIODS} value={period} onChange={setPeriod} ariaLabel="Period" /> : null}
+          <HideStaffToggle />
           <RefreshButton onClick={() => void refresh()} loading={loading} />
         </>
       }
