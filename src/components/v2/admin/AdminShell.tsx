@@ -17,7 +17,8 @@ import {
 import { ArrowLeft, Bell, PanelLeftClose, PanelLeftOpen } from "lucide-react";
 import { V2StudioFrame } from "@/components/v2/V2Chrome";
 import { canOpenAdminItem, isV2NavItemActive, SIGNED_IN_HOME, v2AdminNav, type V2AdminNavItem } from "@/components/v2/nav-config";
-import { AdminAlertsColumn } from "@/components/v2/admin/alerts/AdminAlertsColumn";
+import { AdminAlertsColumn, badgeClass } from "@/components/v2/admin/alerts/AdminAlertsColumn";
+import { useHideStaff } from "@/components/v2/admin/staffFilter";
 import { buildAdminAlerts, type AiErrorLike, type AlertSources, type AdminAlert } from "@/components/v2/admin/alerts/adminAlerts";
 import { ordersNeedingAttention } from "@/components/v2/admin/orderAttention";
 import { useAuth } from "@/context/AuthContext";
@@ -106,6 +107,8 @@ function useLoadAlerts(permissions: readonly string[]): AdminAlertsState {
   const canAi = permissions.includes("costs:viewai");
   const canPricing = permissions.includes("pricing:manage");
   const canFinance = permissions.includes("finance:view");
+  // Finance alerts follow the pages' "Hide staff" choice; the AI and order checks always look at everyone.
+  const [hideStaff] = useHideStaff();
   const [sources, setSources] = useState<AlertSources>({
     orders: null,
     ai: null,
@@ -174,7 +177,7 @@ function useLoadAlerts(permissions: readonly string[]): AdminAlertsState {
     if (canFinance) {
       jobs.push([
         "finance",
-        api.adminGetFinance(last30Days()).then((r) => {
+        api.adminGetFinance(last30Days(), { hideStaff }).then((r) => {
           if (!alive) return;
           if (api.isError(r)) return fail("finance", `finance: ${r.error.message}`);
           ok("finance");
@@ -186,7 +189,7 @@ function useLoadAlerts(permissions: readonly string[]): AdminAlertsState {
     return () => {
       alive = false;
     };
-  }, [canOrders, canAi, canPricing, canFinance, tick]);
+  }, [canOrders, canAi, canPricing, canFinance, hideStaff, tick]);
 
   // Read marks: the browser's copy right away, then the server's.
   useEffect(() => {
@@ -370,8 +373,9 @@ function AlertsNavLink({ alerts, className, rail }: { alerts: AdminAlertsState; 
         <span
           className={cn(
             rail
-              ? RAIL_BADGE
-              : "ml-auto inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-red-600 px-1.5 text-[11px] font-bold tabular-nums text-white",
+              ? RAIL_BADGE.replace("bg-red-600", "")
+              : "ml-auto inline-flex h-5 min-w-5 items-center justify-center rounded-full px-1.5 text-[11px] font-bold tabular-nums text-white",
+            badgeClass(alerts.unread),
           )}
           aria-label={`${n} unread alert${n === 1 ? "" : "s"}`}
         >

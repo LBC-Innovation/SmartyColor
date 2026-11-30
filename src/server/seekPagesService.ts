@@ -2,7 +2,7 @@ import "server-only";
 import { chooseSeekItemsForPage } from "@/lib/seek/assign";
 import { sanitizeDesignTheme } from "@/lib/designTheme";
 import { getSupabaseAdmin } from "@/lib/supabase/service";
-import { isSeekDifficulty, SEEK_PAGE_RULES, type SeekCheck, type SeekDifficulty } from "@/lib/seek/types";
+import { isSeekDifficulty, type SeekCheck, type SeekDifficulty } from "@/lib/seek/types";
 import { listApprovedSeekItems } from "@/server/seekItemsService";
 
 /**
@@ -91,11 +91,12 @@ export async function lockAlbumSeek(projectId: string): Promise<void> {
  *   photo, so remakes, touch-ups and orientation changes keep the same items, and a challenging
  *   page that was deliberately given none stays empty.
  * - Otherwise, for an album with a difficulty, items are chosen from the approved pool using the
- *   album's other decided pages (used counts, how many were empty or crowded) and saved to
- *   library_photos.seek_item_ids together with seek_assigned_at. Nothing is saved, and
- *   SeekNotReadyError is thrown, when the pool cannot supply the page's items (no approved items):
- *   an easy or medium page is never made without items, and a challenging page is only empty when
- *   that was chosen. The album lock is set by the route once the page is stored.
+ *   album's other pages (how often each item is used already) and saved to
+ *   library_photos.seek_item_ids together with seek_assigned_at. Every page gets the difficulty's
+ *   fixed count of distinct items. Nothing is saved, and SeekNotReadyError is thrown, when the
+ *   pool cannot supply them (no approved items): a game page is never made without items. A page
+ *   decided earlier under the old pacing (possibly empty or crowded) keeps what it was given. The
+ *   album lock is set by the route once the page is stored.
  */
 export async function ensurePhotoSeekItems(
   userId: string,
@@ -118,46 +119,18 @@ export async function ensurePhotoSeekItems(
     if (pool.length === 0) throw new SeekNotReadyError();
     const themeText = sanitizeDesignTheme((design.data?.design_theme as string | null | undefined) ?? null);
 
+    // Every other page that carries items counts, decided or not, so items are spread evenly.
     const usedCounts = new Map<string, number>();
-    let empty = 0;
-    let big = 0;
-    let decidedPages = 0;
     for (const page of others) {
-      for (const id of page.items) usedCounts.set(id, (usedCounts.get(id) ?? 0) + 1);
-      if (!page.decided) continue;
-      decidedPages += 1;
-      if (page.items.length === 0) empty += 1;
-      if (page.items.length >= 4) big += 1;
+      for (const id of new Set(page.items)) usedCounts.set(id, (usedCounts.get(id) ?? 0) + 1);
     }
 
-    let chosen = chooseSeekItemsForPage({
-      difficulty,
-      pool,
-      usedCounts,
-      pagesSoFar: decidedPages,
-      emptyPagesSoFar: empty,
-      bigPagesSoFar: big,
-      themeText,
-    });
-    if (chosen.length === 0 && difficulty !== "challenging") throw new SeekNotReadyError();
-
-    // No page may hold every item of the book (its list would then say nothing): when this page
-    // would, and the album already has pages with items, leave out the item shown most elsewhere.
-    const bookItems = new Set([...usedCounts.keys(), ...chosen]);
-    const floor = Math.max(SEEK_PAGE_RULES[difficulty].min, 1);
-    if (
-      usedCounts.size > 0 &&
-      bookItems.size >= 2 &&
-      chosen.length > floor &&
-      chosen.length === bookItems.size
-    ) {
-      const mostUsed = [...chosen].sort((a, b) => (usedCounts.get(b) ?? 0) - (usedCounts.get(a) ?? 0))[0];
-      chosen = chosen.filter((id) => id !== mostUsed);
-    }
+    const chosen = chooseSeekItemsForPage({ difficulty, pool, usedCounts, themeText });
+    if (chosen.length === 0) throw new SeekNotReadyError();
 
     // Compare-and-set: only decides a photo that is still undecided, so two requests for the same
-    // photo cannot both assign; the loser reads what the winner saved. An empty list is saved too
-    // (assigned_at marks it as a decision, so a remake does not roll again).
+    // photo cannot both assign; the loser reads what the winner saved. assigned_at marks the
+    // decision, so a remake keeps the same items.
     const { data, error } = await db()
       .from("library_photos")
       .update({ seek_item_ids: chosen, seek_assigned_at: new Date().toISOString() })
@@ -178,7 +151,8 @@ async function readOwnAssignment(photoId: string): Promise<{ items: string[]; as
     .maybeSingle();
   if (error) throw new Error(`Could not read the page's Seek & Find items: ${error.message}`);
   return {
-    items: ((data?.seek_item_ids as string[] | null) ?? []).filter(Boolean),
+    // Distinct ids only: a page never hides the same item twice.
+    items: [...new Set(((data?.seek_item_ids as string[] | null) ?? []).filter(Boolean))],
     assignedAt: (data?.seek_assigned_at as string | null) ?? null,
   };
 }

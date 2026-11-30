@@ -141,12 +141,14 @@ export function photoLayoutRetryNote(canvas: PhotoLayout) {
 /**
  * Canvas instructions for a photo sheet: the photo's own shape, the letter page it is drawn
  * onto, and how to bridge the two when they differ (e.g. a 16:9 photo on a 4:3 page) without
- * inventing anything. "edit" keeps the current sheet's drawing as it is.
+ * inventing anything. "edit" keeps the current sheet's drawing as it is. "scene" is a Seek & Find
+ * page: a new full-page scene is composed around the photo's people, so only the canvas shape and
+ * "nobody cropped" rules apply (the scene prompt says what fills the page).
  */
 export function photoLayoutPromptBlock(
   source: PhotoLayout,
   canvas: PhotoLayout = letterCanvasFor(source),
-  mode: "trace" | "edit" = "trace",
+  mode: "trace" | "edit" | "scene" = "trace",
 ) {
   const sourceShape =
     source.orientation === "landscape"
@@ -163,6 +165,15 @@ export function photoLayoutPromptBlock(
   const extra = wider ? "above and below" : "to the left and right";
   // A page turned to the other shape than its photo (a landscape photo on a portrait page, or the
   // reverse) is recomposed in the one drawing, rather than reframing the photo first.
+  if (mode === "scene") {
+    return [
+      printPagePromptBlock(canvas, "lineArt"),
+      "",
+      `CANVAS LAYOUT (mandatory — overrides Printer Settings orientation):`,
+      `- The reference photo is ${sourceShape}, about ${source.aspectRatio}. The output MUST be ${canvasShape} at ${canvas.aspectRatio}; never rotate the scene on its side.`,
+      `- Compose a NEW full-page scene for this ${canvasShape.split(" ")[0].toLowerCase()} page, filled edge to edge. Every person and pet from the photo appears whole: never cut off a person, a pet, or any part of one (heads, hands, feet stay on the page).`,
+    ].join("\n");
+  }
   const reshape = mode === "trace" && source.orientation !== canvas.orientation && source.aspectRatio !== "1:1";
   const fit =
     mode === "edit"

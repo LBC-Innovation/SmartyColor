@@ -22,7 +22,8 @@ export type AlertSource = "orders" | "ai" | "pricing" | "finance";
 export type AdminAlert = {
   key: string;
   source: AlertSource;
-  tone: "critical" | "warning";
+  /** "info" is a note worth knowing (finance notes on the period), not a problem. */
+  tone: "critical" | "warning" | "info";
   title: string;
   /** One line for the column. */
   summary: string;
@@ -156,10 +157,11 @@ export function buildAdminAlerts(src: AlertSources, now: number): AdminAlert[] {
     }
   }
 
+  // Every finding on the last 30 days except good news, notes included.
   if (src.finance) {
     const month = monthKey(src.finance.range.to);
     for (const insight of src.finance.insights) {
-      if (insight.tone !== "critical" && insight.tone !== "warning") continue;
+      if (insight.tone !== "critical" && insight.tone !== "warning" && insight.tone !== "info") continue;
       out.push({
         key: `finance:${insight.id ?? slug(insight.title)}:${month}`,
         source: "finance",
@@ -167,7 +169,10 @@ export function buildAdminAlerts(src: AlertSources, now: number): AdminAlert[] {
         title: insight.title,
         summary: insight.detail,
         body: [insight.detail],
-        facts: [{ label: "Period", value: `${src.finance.range.from} to ${src.finance.range.to}` }],
+        facts: [
+          { label: "Period", value: `${src.finance.range.from} to ${src.finance.range.to}` },
+          ...(src.finance.staffHidden ? [{ label: "Staff", value: "Staff activity left out" }] : []),
+        ],
         at: null,
         href: "/admin/finance",
         actionLabel: "Open financials",
@@ -175,6 +180,6 @@ export function buildAdminAlerts(src: AlertSources, now: number): AdminAlert[] {
     }
   }
 
-  const rank = { critical: 0, warning: 1 } as const;
+  const rank = { critical: 0, warning: 1, info: 2 } as const;
   return out.sort((a, b) => rank[a.tone] - rank[b.tone] || (b.at ?? "").localeCompare(a.at ?? ""));
 }

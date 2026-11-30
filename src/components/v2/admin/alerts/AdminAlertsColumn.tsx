@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import { Suspense } from "react";
-import { AlertOctagon, AlertTriangle, Bell, Check, CheckCircle2, PanelLeftClose, PanelLeftOpen, RefreshCw } from "lucide-react";
+import { AlertOctagon, AlertTriangle, Bell, Check, CheckCircle2, Info, PanelLeftClose, PanelLeftOpen, RefreshCw } from "lucide-react";
 import { useAdminAlerts, useAdminPaneCollapsed } from "@/components/v2/admin/AdminShell";
 import { relativeTime } from "@/components/v2/admin/format";
 import { SOURCE_LABEL, type AdminAlert } from "@/components/v2/admin/alerts/adminAlerts";
@@ -16,7 +16,15 @@ export function alertHref(key: string): string {
 export const ALERT_TONE = {
   critical: { icon: AlertOctagon, bar: "bg-red-600", iconClass: "text-red-600", label: "Critical" },
   warning: { icon: AlertTriangle, bar: "bg-amber-500", iconClass: "text-amber-600", label: "Watch" },
+  info: { icon: Info, bar: "bg-sky-600", iconClass: "text-sky-700", label: "Note" },
 } as const;
+
+/** Badge colour for a set of unread alerts: the most urgent one decides. */
+export function badgeClass(alerts: AdminAlert[]): string {
+  if (alerts.some((a) => a.tone === "critical")) return "bg-red-600";
+  if (alerts.some((a) => a.tone === "warning")) return "bg-amber-500";
+  return "bg-sky-600";
+}
 
 function AlertRow({ alert, selected, onRead }: { alert: AdminAlert; selected: boolean; onRead: () => void }) {
   const t = ALERT_TONE[alert.tone];
@@ -74,7 +82,12 @@ function ColumnBody({ onCollapse }: { onCollapse: () => void }) {
       <div className="flex items-center gap-2 px-4 pb-3 pt-5">
         <h2 className="v2-section-title">Alerts</h2>
         {unread.length ? (
-          <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-red-600 px-1.5 text-[11px] font-bold tabular-nums text-white">
+          <span
+            className={cn(
+              "inline-flex h-5 min-w-5 items-center justify-center rounded-full px-1.5 text-[11px] font-bold tabular-nums text-white",
+              badgeClass(unread),
+            )}
+          >
             {unread.length}
           </span>
         ) : null}
@@ -143,7 +156,6 @@ function ColumnBody({ onCollapse }: { onCollapse: () => void }) {
 /** The collapsed column: a thin rail with the unread count; clicking anywhere on it opens the column again. */
 function AlertsRail({ onExpand }: { onExpand: () => void }) {
   const { unread } = useAdminAlerts();
-  const critical = unread.some((a) => a.tone === "critical");
   const n = unread.length;
   return (
     <button
@@ -163,7 +175,7 @@ function AlertsRail({ onExpand }: { onExpand: () => void }) {
           <span
             className={cn(
               "absolute -right-1 -top-1 inline-flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-[10px] font-bold tabular-nums text-white",
-              critical ? "bg-red-600" : "bg-amber-500",
+              badgeClass(unread),
             )}
             aria-hidden
           >

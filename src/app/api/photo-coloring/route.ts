@@ -375,6 +375,7 @@ async function handleLibraryModeForUser(
           pageOrientation: sheetOrientation,
           designTheme,
           seekItems,
+          seekDifficulty: album.difficulty,
           seekStartedAt: startedAt,
         });
   // Everything the game costs (the page, a redraw, the check) is tagged so a book's AI cost can be measured.

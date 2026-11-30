@@ -12,6 +12,7 @@ import type {
   FilesReport,
 } from "@/lib/files/types";
 import { getSupabaseAdmin, getSupabaseAuth } from "@/lib/supabase/service";
+import { loadStaffUserIds } from "@/server/staffAccounts";
 
 /**
  * The admin Files page: what's stored now (read from storage itself), and the upload/delete log
@@ -216,21 +217,36 @@ async function loadPeople(ids: Set<string>): Promise<Record<string, FilePerson>>
   return people;
 }
 
-export async function getFilesReport(options: {
-  periodDays: number | null;
-  includeThumbnails: boolean;
-}): Promise<ApiResult<FilesReport>> {
+function loadReportRows(from: string | null, includeThumbnails: boolean, exclude: string[] | null) {
   const db = getSupabaseAdmin();
-  const from = options.periodDays ? new Date(Date.now() - options.periodDays * DAY_MS).toISOString() : null;
-  const [summary, totals, daily, events, largest, owners, settings] = await Promise.all([
-    db.rpc("admin_storage_summary"),
-    db.rpc("admin_file_event_totals", { p_from: from }),
-    db.rpc("admin_file_daily", { p_days: 30 }),
-    db.rpc("admin_file_events", { p_from: from, p_limit: LOG_LIMIT, p_include_thumbs: options.includeThumbnails }),
-    db.rpc("admin_storage_largest", { p_limit: 10 }),
+  // With p_exclude the 0056 overloads run; without it, the original functions.
+  const ex = exclude ? { p_exclude: exclude } : {};
+  return Promise.all([
+    db.rpc("admin_storage_summary", ex),
+    db.rpc("admin_file_event_totals", { p_from: from, ...ex }),
+    db.rpc("admin_file_daily", { p_days: 30, ...ex }),
+    db.rpc("admin_file_events", { p_from: from, p_limit: LOG_LIMIT, p_include_thumbs: includeThumbnails, ...ex }),
+    db.rpc("admin_storage_largest", { p_limit: 10, ...ex }),
     db.rpc("admin_user_costs"),
     db.from("finance_settings").select("*").maybeSingle(),
   ]);
+}
+
+export async function getFilesReport(options: {
+  periodDays: number | null;
+  includeThumbnails: boolean;
+  /** Leave staff accounts out (needs migration 0056; falls back to everyone without it). */
+  excludeStaff?: boolean;
+}): Promise<ApiResult<FilesReport>> {
+  const from = options.periodDays ? new Date(Date.now() - options.periodDays * DAY_MS).toISOString() : null;
+  const staffIds = options.excludeStaff ? await loadStaffUserIds() : null;
+  let staff: FilesReport["staff"] = staffIds ? "hidden" : "shown";
+  let rows = await loadReportRows(from, options.includeThumbnails, staffIds ? [...staffIds] : null);
+  if (staffIds && rows.slice(0, 5).some((r) => r.error && isMissingSchema(r.error.message))) {
+    staff = "unavailable";
+    rows = await loadReportRows(from, options.includeThumbnails, null);
+  }
+  const [summary, totals, daily, events, largest, owners, settings] = rows;
   const error = summary.error ?? totals.error ?? daily.error ?? events.error ?? largest.error ?? owners.error;
   if (error) {
     if (isMissingSchema(error.message)) {
@@ -250,10 +266,19 @@ export async function getFilesReport(options: {
   const includedGb = settingsRow.storage_included_gb == null ? DEFAULT_STORAGE_INCLUDED_GB : Number(settingsRow.storage_included_gb);
 
   const storage = summarizeStorage((summary.data ?? []) as SummaryRow[]);
+  // The allowance counts every file, so with staff hidden the plan figures still need the whole bucket.
+  let plan = { bytes: storage.bytes, added30dBytes: storage.added30dBytes };
+  if (staff === "hidden") {
+    const all = await getSupabaseAdmin().rpc("admin_storage_summary");
+    if (!all.error) {
+      const whole = summarizeStorage((all.data ?? []) as SummaryRow[]);
+      plan = { bytes: whole.bytes, added30dBytes: whole.added30dBytes };
+    }
+  }
   const eventRows = (events.data ?? []) as EventRow[];
   const largestRows = (largest.data ?? []) as Array<{ name: string; kind: FileKind; owner_id: string | null; bytes: number | string; created_at: string }>;
   const ownerRows = ((owners.data ?? []) as Array<{ user_id: string; storage_objects: number | string; storage_bytes: number | string }>)
-    .filter((r) => n(r.storage_bytes) > 0)
+    .filter((r) => n(r.storage_bytes) > 0 && !(staff === "hidden" && staffIds?.has(r.user_id)))
     .sort((a, b) => n(b.storage_bytes) - n(a.storage_bytes))
     .slice(0, 10);
 
@@ -271,6 +296,7 @@ export async function getFilesReport(options: {
     data: {
       tracking: true,
       periodDays: options.periodDays,
+      staff,
       storage: {
         objects: storage.objects,
         bytes: storage.bytes,
@@ -282,6 +308,7 @@ export async function getFilesReport(options: {
         added30dBytes: storage.added30dBytes,
         usdPerGbMonth: rate,
         includedGb,
+        plan,
         lifetimeUsd: storage.gbMonths * rate,
       },
       totals: summarizeTotals((totals.data ?? []) as TotalsRow[]),

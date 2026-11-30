@@ -26,6 +26,10 @@ const verifySchema = z.object({
       index: z.number().int(),
       found: z.boolean(),
       matchesReference: z.boolean(),
+      /** Same kind of object as the reference (a cup is a cup), even when its design differs. */
+      sameKind: z.boolean(),
+      /** How many times that object (or a look-alike of the same kind) appears on the page. */
+      copies: z.number().int(),
       /** [ymin, xmin, ymax, xmax] on a 0-1000 scale, the box format Gemini returns most reliably. */
       box_2d: z.array(z.number()),
     }),
@@ -74,7 +78,18 @@ function toBox(raw: number[]): [number, number, number, number] | null {
  * the page, so the caller must not spend a redraw on it. `ok: true` means the model answered, and
  * a "not found" is a genuine miss.
  */
-export type SeekVerifyResult = { ok: boolean; entries: SeekCheckEntry[] };
+export type SeekVerifyResult = {
+  ok: boolean;
+  entries: SeekCheckEntry[];
+  /**
+   * Per item, in order: the item is on the page as the same kind of object but not the reference's
+   * design. Not "found" (a redraw is asked for), but it must never be pasted in again: that would
+   * put the item on the page twice.
+   */
+  drawnOffDesign: boolean[];
+  /** Per item, in order: the page shows it (or a same-kind look-alike) more than once. */
+  repeated: boolean[];
+};
 
 /**
  * One entry per item, in the order given. An item counts as found only when it is visible AND
@@ -86,7 +101,8 @@ export async function verifySeekItems(input: {
   items: SeekItemWithImage[];
 }): Promise<SeekVerifyResult> {
   const { items } = input;
-  if (items.length === 0) return { ok: true, entries: [] };
+  if (items.length === 0) return { ok: true, entries: [], drawnOffDesign: [], repeated: [] };
+  const none = items.map(() => false);
   // Nothing to check against in the stub: report every item as found.
   if (usingStubProvider()) {
     return {
@@ -97,9 +113,11 @@ export async function verifySeekItems(input: {
         box: [0.1, 0.1, 0.12, 0.12] as [number, number, number, number],
         method: "drawn" as const,
       })),
+      drawnOffDesign: none,
+      repeated: none,
     };
   }
-  const failed: SeekVerifyResult = { ok: false, entries: items.map(notFound) };
+  const failed: SeekVerifyResult = { ok: false, entries: items.map(notFound), drawnOffDesign: none, repeated: none };
 
   try {
     const sheet = await shrink(input.sheetBase64, SHEET_EDGE, "image/png");
@@ -108,10 +126,12 @@ export async function verifySeekItems(input: {
     > = [
       {
         type: "text",
-        text: `You check a children's coloring page for a search-and-find game. First comes the PAGE, then one REFERENCE image per hidden item. For each item decide:
-- found: true only if that object is clearly drawn on the PAGE as a separate, fully visible object (not a stray scribble, not part of something else).
+        text: `You check a children's coloring page for a search-and-find game. First comes the PAGE, then one REFERENCE image per hidden item. The page is a busy scene and the items are meant to be hard to spot: they may be small, turned at an angle, tucked among similar clutter, or cleverly disguised as part of something else (a carrot used as a fence post, a leaf shaped like a feather). Search the whole page carefully. For each item decide:
+- found: true only if that object's complete outline is drawn on the PAGE and fully visible: not cut off, not covered, not just a vague or partial shape, not a stray scribble. Being used as part of something else is fine when the object's whole shape is still there.
 - matchesReference: true only if what is drawn on the PAGE is the same design as the item's REFERENCE image (same kind of object and the same distinctive features; size and angle may differ).
-- box_2d: where it is on the PAGE as [ymin, xmin, ymax, xmax] on a 0 to 1000 scale. Use [0,0,0,0] when it is not found.
+- sameKind: true if the PAGE shows the same kind of object as the REFERENCE anywhere, even in a different design.
+- copies: how many times that kind of object appears on the PAGE in all (0 when it is not there). Count look-alikes of the same kind too.
+- box_2d: where it is on the PAGE as [ymin, xmin, ymax, xmax] on a 0 to 1000 scale, for the copy that best matches the reference. Use [0,0,0,0] when it is not found.
 Answer for every item number, even when it is missing.`,
       },
       { type: "text", text: "PAGE:" },
@@ -141,7 +161,12 @@ Answer for every item number, even when it is missing.`,
       if (!answer || !answer.found || !answer.matchesReference || !box) return notFound(item);
       return { itemId: item.id, found: true, box, method: "drawn" };
     });
-    return { ok: true, entries };
+    const drawnOffDesign = items.map((_, i) => {
+      const answer = byIndex.get(i + 1);
+      return !entries[i].found && answer !== undefined && (answer.sameKind || answer.found) && answer.copies >= 1;
+    });
+    const repeated = items.map((_, i) => (byIndex.get(i + 1)?.copies ?? 0) > 1);
+    return { ok: true, entries, drawnOffDesign, repeated };
   } catch (error) {
     // A check that cannot run is reported as failed, never silently trusted.
     console.warn(JSON.stringify({ level: "warn", message: "seek verify failed", error: error instanceof Error ? error.message : String(error) }));

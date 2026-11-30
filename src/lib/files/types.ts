@@ -83,6 +83,11 @@ export type FilesReport = {
   /** False until migration 0035 is applied: storage totals still show, the log is empty. */
   tracking: boolean;
   periodDays: number | null;
+  /**
+   * "hidden": staff accounts' files and log rows are left out. "unavailable": hiding was asked
+   * for but migration 0056 isn't applied, so everyone is shown. "shown": not asked.
+   */
+  staff: "shown" | "hidden" | "unavailable";
   storage: {
     objects: number;
     bytes: number;
@@ -94,6 +99,8 @@ export type FilesReport = {
     added30dBytes: number;
     usdPerGbMonth: number;
     includedGb: number;
+    /** The whole bucket, staff included: what the plan's allowance and bill count. */
+    plan: { bytes: number; added30dBytes: number };
     /** GB-months held since each file was saved, priced at the current rate. */
     lifetimeUsd: number;
   };

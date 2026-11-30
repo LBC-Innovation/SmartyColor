@@ -248,6 +248,10 @@ export function ConfirmPurchaseModal({ order, initialStep, autoPlace, onClose, o
   const total = order.dueCents;
   const creditApplied = total != null && order.balanceCents != null ? Math.min(total, order.balanceCents) : null;
   const balanceAfter = total != null && order.balanceCents != null ? Math.max(0, order.balanceCents - total) : null;
+  // A saved cart (back from adding money, or reopened later) whose fresh quote differs from the one it was
+  // saved with: say so, or a top-up sized to the old total looks like it came up short for no reason.
+  const totalChangedFrom =
+    !quoteUnchanged && !order.quoteLoading && order.quoteCents != null ? (order.restoredCart?.quotedCents ?? null) : null;
 
   function pageView(item: ProofItem, index: number) {
     return (
@@ -458,6 +462,7 @@ export function ConfirmPurchaseModal({ order, initialStep, autoPlace, onClose, o
               order={order}
               creditApplied={creditApplied}
               balanceAfter={balanceAfter}
+              totalChangedFrom={totalChangedFrom}
               onEditRow={onEditRow}
             />
           )}
@@ -660,11 +665,14 @@ function Overview({
   order,
   creditApplied,
   balanceAfter,
+  totalChangedFrom,
   onEditRow,
 }: {
   order: BookOrder;
   creditApplied: number | null;
   balanceAfter: number | null;
+  /** The saved cart's total, when the fresh quote came back different from it. */
+  totalChangedFrom: number | null;
   onEditRow: (row: OrderRow) => void;
 }) {
   const printed = !order.isDigital;
@@ -772,6 +780,13 @@ function Overview({
             className="border-t-2 border-gray-300 pt-2 text-base font-bold"
           />
         </dl>
+        {totalChangedFrom != null && order.quoteCents != null ? (
+          <p className="mt-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-950" role="status">
+            Your total is now {formatCredits(order.quoteCents)}. It was {formatCredits(totalChangedFrom)} when this
+            book was saved. The printer prices printing, shipping and tax fresh each time, so they can shift a little
+            with your pages or address. The lines above are the current price.
+          </p>
+        ) : null}
         {order.purchaseCode ? (
           <p className="mt-2 text-xs text-v2-muted">
             {order.purchaseCode.source === "package"

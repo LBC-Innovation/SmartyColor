@@ -122,6 +122,19 @@ export type VisionPersistedSummary = {
   recentErrors: Array<VisionErrorEvent & { userId: string | null; userEmail: string | null; instanceId: string | null }>;
 };
 
+/** A row of admin_vision_usage_totals (0057): a period × operation, or a day ("day:YYYY-MM-DD"). */
+type TotalsRow = {
+  bucket: string;
+  operation: string | null;
+  calls: number | string;
+  errors: number | string;
+  input_tokens: number | string;
+  output_tokens: number | string;
+  input_cost_usd: number | string;
+  output_cost_usd: number | string;
+  total_cost_usd: number | string;
+};
+
 const emptyTotals = (): VisionPeriodTotals => ({
   callCount: 0,
   errorCount: 0,
@@ -132,7 +145,8 @@ const emptyTotals = (): VisionPeriodTotals => ({
   totalCostUsd: 0,
 });
 
-export async function loadPersistedSummary(): Promise<VisionPersistedSummary> {
+/** `excludeUserIds`: accounts whose calls and errors are left out (staff, when the admin hides them). */
+export async function loadPersistedSummary(options: { excludeUserIds?: Set<string> | null } = {}): Promise<VisionPersistedSummary> {
   const empty: VisionPersistedSummary = {
     available: false,
     periods: { today: emptyTotals(), last7d: emptyTotals(), last30d: emptyTotals(), allTime: emptyTotals() },
@@ -144,50 +158,55 @@ export async function loadPersistedSummary(): Promise<VisionPersistedSummary> {
   if (!ready()) return empty;
 
   const db = getSupabaseAdmin();
-  const since30 = new Date(Date.now() - 30 * 86_400_000).toISOString();
+  const nowMs = Date.now();
+  const since30 = new Date(nowMs - 30 * 86_400_000).toISOString();
+  const since7 = nowMs - 7 * 86_400_000;
+  const startOfToday = new Date();
+  startOfToday.setHours(0, 0, 0, 0);
+  const todayUtc = Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth(), new Date().getUTCDate());
+  const dayFrom = todayUtc - 29 * 86_400_000;
 
-  // Last 30 days of events in detail (enough to derive today/7d/30d); all-time via a separate aggregate.
+  // Filtered in the query (guests, with no user_id, always kept) so row limits apply after it.
+  const exclude = options.excludeUserIds?.size ? [...options.excludeUserIds] : null;
+  const notStaff = exclude ? `user_id.is.null,user_id.not.in.(${exclude.join(",")})` : null;
+  const usage = () => db.from("vision_usage_events");
+
+  // Exact totals from the database (migration 0057). Without it, they are added up from raw rows
+  // below, which the API caps at 1,000 per request.
+  const totals = await db.rpc("admin_vision_usage_totals", {
+    p_today: startOfToday.toISOString(),
+    p_since7: new Date(since7).toISOString(),
+    p_since30: since30,
+    p_day_from: new Date(dayFrom).toISOString(),
+    p_exclude: exclude,
+  });
+  const exact = totals.error ? null : ((totals.data ?? []) as TotalsRow[]);
+  if (totals.error && !/could not find the function|schema cache|does not exist/i.test(totals.error.message)) {
+    console.error(JSON.stringify({ level: "warn", message: "vision totals failed", error: totals.error.message }));
+  }
+
   const [{ data: events, error: eErr }, { data: errors, error: xErr }, { data: allRows, error: aErr }] =
     await Promise.all([
-      db.from("vision_usage_events").select("*").gte("at", since30).order("at", { ascending: false }).limit(5000),
-      db.from("vision_error_events").select("*").order("at", { ascending: false }).limit(100),
-      db.from("vision_usage_events").select("input_tokens, output_tokens, input_cost_usd, output_cost_usd, total_cost_usd"),
+      (notStaff ? usage().select("*").or(notStaff) : usage().select("*"))
+        .gte("at", since30)
+        .order("at", { ascending: false })
+        .limit(exact ? 200 : 5000),
+      (notStaff ? db.from("vision_error_events").select("*").or(notStaff) : db.from("vision_error_events").select("*"))
+        .order("at", { ascending: false })
+        .limit(100),
+      exact
+        ? Promise.resolve({ data: [] as Record<string, unknown>[], error: null })
+        : notStaff
+          ? usage().select("input_tokens, output_tokens, input_cost_usd, output_cost_usd, total_cost_usd").or(notStaff)
+          : usage().select("input_tokens, output_tokens, input_cost_usd, output_cost_usd, total_cost_usd"),
     ]);
   if (eErr || xErr || aErr) {
     console.error(JSON.stringify({ level: "warn", message: "vision summary load failed", error: (eErr ?? xErr ?? aErr)?.message }));
     return empty;
   }
 
-  const startOfToday = new Date();
-  startOfToday.setHours(0, 0, 0, 0);
-  const since7 = Date.now() - 7 * 86_400_000;
-
   const periods = { today: emptyTotals(), last7d: emptyTotals(), last30d: emptyTotals(), allTime: emptyTotals() };
   const byOp = new Map<string, { callCount: number; totalCostUsd: number }>();
-
-  const add = (t: VisionPeriodTotals, r: Record<string, unknown>) => {
-    t.callCount += 1;
-    t.inputTokens += Number(r.input_tokens ?? 0);
-    t.outputTokens += Number(r.output_tokens ?? 0);
-    t.inputCostUsd += Number(r.input_cost_usd ?? 0);
-    t.outputCostUsd += Number(r.output_cost_usd ?? 0);
-    t.totalCostUsd += Number(r.total_cost_usd ?? 0);
-  };
-  for (const r of events ?? []) {
-    const at = new Date(r.at as string).getTime();
-    add(periods.last30d, r);
-    if (at >= since7) add(periods.last7d, r);
-    if (at >= startOfToday.getTime()) add(periods.today, r);
-    const op = r.operation as string;
-    const cur = byOp.get(op) ?? { callCount: 0, totalCostUsd: 0 };
-    cur.callCount += 1;
-    cur.totalCostUsd += Number(r.total_cost_usd ?? 0);
-    byOp.set(op, cur);
-  }
-  for (const r of allRows ?? []) add(periods.allTime, r);
-
-  const dayKey = (iso: string) => iso.slice(0, 10);
-  const todayUtc = Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth(), new Date().getUTCDate());
   const daily = Array.from({ length: 30 }, (_, i) => ({
     date: new Date(todayUtc - (29 - i) * 86_400_000).toISOString().slice(0, 10),
     costUsd: 0,
@@ -195,23 +214,71 @@ export async function loadPersistedSummary(): Promise<VisionPersistedSummary> {
     errors: 0,
   }));
   const dayIndex = new Map(daily.map((d, i) => [d.date, i]));
-  for (const r of events ?? []) {
-    const i = dayIndex.get(dayKey(r.at as string));
-    if (i == null) continue;
-    daily[i].calls += 1;
-    daily[i].costUsd += Number(r.total_cost_usd ?? 0);
-  }
-  for (const x of errors ?? []) {
-    const i = dayIndex.get(dayKey(x.at as string));
-    if (i != null) daily[i].errors += 1;
-  }
 
-  for (const x of errors ?? []) {
-    const at = new Date(x.at as string).getTime();
-    periods.allTime.errorCount += 1;
-    if (at >= new Date(since30).getTime()) periods.last30d.errorCount += 1;
-    if (at >= since7) periods.last7d.errorCount += 1;
-    if (at >= startOfToday.getTime()) periods.today.errorCount += 1;
+  if (exact) {
+    const period: Record<string, VisionPeriodTotals> = {
+      today: periods.today,
+      "7d": periods.last7d,
+      "30d": periods.last30d,
+      all: periods.allTime,
+    };
+    for (const r of exact) {
+      if (r.bucket.startsWith("day:")) {
+        const i = dayIndex.get(r.bucket.slice(4));
+        if (i == null) continue;
+        daily[i].calls += Number(r.calls);
+        daily[i].errors += Number(r.errors);
+        daily[i].costUsd += Number(r.total_cost_usd);
+        continue;
+      }
+      const t = period[r.bucket];
+      if (!t) continue;
+      t.callCount += Number(r.calls);
+      t.errorCount += Number(r.errors);
+      t.inputTokens += Number(r.input_tokens);
+      t.outputTokens += Number(r.output_tokens);
+      t.inputCostUsd += Number(r.input_cost_usd);
+      t.outputCostUsd += Number(r.output_cost_usd);
+      t.totalCostUsd += Number(r.total_cost_usd);
+      if (r.bucket === "30d" && r.operation && Number(r.calls) > 0) {
+        byOp.set(r.operation, { callCount: Number(r.calls), totalCostUsd: Number(r.total_cost_usd) });
+      }
+    }
+  } else {
+    const add = (t: VisionPeriodTotals, r: Record<string, unknown>) => {
+      t.callCount += 1;
+      t.inputTokens += Number(r.input_tokens ?? 0);
+      t.outputTokens += Number(r.output_tokens ?? 0);
+      t.inputCostUsd += Number(r.input_cost_usd ?? 0);
+      t.outputCostUsd += Number(r.output_cost_usd ?? 0);
+      t.totalCostUsd += Number(r.total_cost_usd ?? 0);
+    };
+    for (const r of events ?? []) {
+      const at = new Date(r.at as string).getTime();
+      add(periods.last30d, r);
+      if (at >= since7) add(periods.last7d, r);
+      if (at >= startOfToday.getTime()) add(periods.today, r);
+      const op = r.operation as string;
+      const cur = byOp.get(op) ?? { callCount: 0, totalCostUsd: 0 };
+      cur.callCount += 1;
+      cur.totalCostUsd += Number(r.total_cost_usd ?? 0);
+      byOp.set(op, cur);
+      const i = dayIndex.get((r.at as string).slice(0, 10));
+      if (i != null) {
+        daily[i].calls += 1;
+        daily[i].costUsd += Number(r.total_cost_usd ?? 0);
+      }
+    }
+    for (const r of allRows ?? []) add(periods.allTime, r);
+    for (const x of errors ?? []) {
+      const at = new Date(x.at as string).getTime();
+      periods.allTime.errorCount += 1;
+      if (at >= new Date(since30).getTime()) periods.last30d.errorCount += 1;
+      if (at >= since7) periods.last7d.errorCount += 1;
+      if (at >= startOfToday.getTime()) periods.today.errorCount += 1;
+      const i = dayIndex.get((x.at as string).slice(0, 10));
+      if (i != null) daily[i].errors += 1;
+    }
   }
 
   const recentEventRows = (events ?? []).slice(0, 200);

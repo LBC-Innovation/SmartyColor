@@ -4,6 +4,8 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Package, Users } from "lucide-react";
 import { useAdminAlerts } from "@/components/v2/admin/AdminShell";
+import { isStaff } from "@/components/v2/admin/customers/shared";
+import { HideStaffToggle, useHideStaff, useStaffIds } from "@/components/v2/admin/staffFilter";
 import { DataTable } from "@/components/v2/admin/DataTable";
 import {
   fullDateTime,
@@ -45,7 +47,7 @@ function last30Days(): { from: string; to: string } {
 /** One source of the overview: its data, or an error, while it loads. */
 type Source<T> = { data: T | null; error: string | null; loading: boolean };
 
-function useSource<T>(enabled: boolean, load: () => Promise<{ data: T } | { error: string }>, reloadKey: number): Source<T> {
+function useSource<T>(enabled: boolean, load: () => Promise<{ data: T } | { error: string }>, reloadKey: number | string): Source<T> {
   const [state, setState] = useState<Source<T>>({ data: null, error: null, loading: enabled });
   useEffect(() => {
     if (!enabled) return;
@@ -89,9 +91,27 @@ export function AdminOverviewScreen() {
   /** "Now" for age checks, set on mount and on Refresh so render stays pure. */
   const [now, setNow] = useState(() => Date.now());
 
-  const orders = useSource<AdminUserOrderSummary[]>(canOrders, () => wrap(api.adminListAllOrders()), reloadKey);
-  const finance = useSource<FinanceReport>(canFinance, () => wrap(api.adminGetFinance(last30Days())), reloadKey);
-  const users = useSource<AdminUser[]>(canUsers, () => wrap(api.listAdminUsers()), reloadKey);
+  const [hideStaff] = useHideStaff();
+  const staffIds = useStaffIds(hideStaff && canOrders);
+
+  const allOrders = useSource<AdminUserOrderSummary[]>(canOrders, () => wrap(api.adminListAllOrders()), reloadKey);
+  const finance = useSource<FinanceReport>(
+    canFinance,
+    () => wrap(api.adminGetFinance(last30Days(), { hideStaff })),
+    `${reloadKey}:${hideStaff}`,
+  );
+  const allUsers = useSource<AdminUser[]>(canUsers, () => wrap(api.listAdminUsers()), reloadKey);
+
+  // Hiding staff: their orders and accounts drop out (orders wait for the staff list).
+  const orders = useMemo<Source<AdminUserOrderSummary[]>>(() => {
+    if (!hideStaff || !allOrders.data) return allOrders;
+    if (!staffIds) return { data: null, error: null, loading: true };
+    return { ...allOrders, data: allOrders.data.filter((o) => !o.userId || !staffIds.has(o.userId)) };
+  }, [allOrders, hideStaff, staffIds]);
+  const users = useMemo<Source<AdminUser[]>>(
+    () => (hideStaff && allUsers.data ? { ...allUsers, data: allUsers.data.filter((u) => !isStaff(u)) } : allUsers),
+    [allUsers, hideStaff],
+  );
 
   const refresh = useCallback(() => {
     setReloadKey((k) => k + 1);
@@ -129,7 +149,12 @@ export function AdminOverviewScreen() {
       <PageHeader
         title="Overview"
         description="How the last 30 days went. Anything that needs you is in Alerts."
-        actions={<RefreshButton onClick={refresh} loading={anyLoading} />}
+        actions={
+          <>
+            <HideStaffToggle />
+            <RefreshButton onClick={refresh} loading={anyLoading} />
+          </>
+        }
       />
 
       <div className="space-y-8">

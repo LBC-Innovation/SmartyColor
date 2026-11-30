@@ -198,7 +198,7 @@ async function seekReferences(items: SeekItemWithImage[]): Promise<ImageReferenc
       return {
         base64,
         mediaType,
-        caption: `HIDDEN ITEM #${i + 1} — ${item.name}: draw exactly this object, hidden in the scene.`,
+        caption: `HIDDEN ITEM #${i + 1} — ${item.name}: draw exactly this object, ONCE, cleverly hidden in the scene. Copy its design; do not add any other object of the same kind.`,
       };
     }),
   );
@@ -216,14 +216,16 @@ function sheetBase64(sheet: GeneratedSheet): string {
 const SEEK_REDRAW_BUDGET_MS = 55_000;
 
 /**
- * Seek & Find: check the finished page for its hidden items; if some are genuinely missing, redraw
- * it once naming them (time permitting); whatever is still missing is pasted in from its reference
- * drawing. The check runs on the cleaned-up line art (what is printed), and pasting happens last,
- * after the line-art cleanup, so the pasted lines are not thinned or removed by it and stay crisp.
+ * Seek & Find: check the finished page for its hidden items; if some are genuinely missing, or an
+ * item shows up more than once, redraw it once naming them (time permitting). Whatever is still
+ * missing is pasted in from its reference drawing. The check runs on the cleaned-up line art (what
+ * is printed), and pasting happens last, after the line-art cleanup, so the pasted lines are not
+ * thinned or removed by it and stay crisp.
  *
- * A check that could not run (API error, safety block, unreadable answer) is tried once more; if it
- * still cannot run nothing is known about the page, so the expensive redraw is skipped and every
- * item is pasted in. A duplicate of an item is better than a missing one.
+ * An item is only ever pasted when the check positively says it is not on the page at all. Pasting
+ * one that was drawn in another design, or pasting everything because the check could not run,
+ * would put that item on the page twice, which spoils the game; such an item is left as drawn and
+ * recorded as not found (the studio shows it, and the customer can remake the page).
  */
 async function ensureSeekItems(
   items: SeekItemWithImage[],
@@ -234,36 +236,44 @@ async function ensureSeekItems(
   let sheet = first;
   let verified = await verifySeekItems({ sheetBase64: sheetBase64(sheet), items });
   if (!verified.ok) verified = await verifySeekItems({ sheetBase64: sheetBase64(sheet), items });
-  let check = verified.entries;
-  let missing = check.filter((entry) => !entry.found).length;
+  const problems = (result: typeof verified) =>
+    result.entries.filter((entry, i) => !entry.found || result.repeated[i]).length;
+  let worst = problems(verified);
 
-  if (verified.ok && missing > 0 && Date.now() - startedAt <= SEEK_REDRAW_BUDGET_MS) {
-    const names = items
-      .map((item, i) => ({ item, i }))
-      .filter(({ i }) => !check[i]?.found)
-      .map(({ item, i }) => `HIDDEN ITEM #${i + 1} (${item.name})`)
-      .join(", ");
+  if (verified.ok && worst > 0 && Date.now() - startedAt <= SEEK_REDRAW_BUDGET_MS) {
+    const label = (i: number) => `HIDDEN ITEM #${i + 1} (${items[i].name})`;
+    const missing = items.map((_, i) => i).filter((i) => !verified.entries[i]?.found);
+    const repeated = items.map((_, i) => i).filter((i) => verified.repeated[i]);
+    const notes = [
+      missing.length > 0
+        ? `these hidden items were left out or did not match their reference image: ${missing.map(label).join(", ")}`
+        : "",
+      repeated.length > 0
+        ? `these hidden items appear more than once (or have look-alikes of the same kind elsewhere in the scene): ${repeated.map(label).join(", ")}. Each must appear EXACTLY ONCE, and nothing else in the scene may be the same kind of object`
+        : "",
+    ].filter(Boolean);
     try {
       const retried = await redraw(
-        `CORRECTION: the previous attempt left out or mis-drew these hidden items: ${names}. Draw the whole page again, with EVERY hidden item present, each looking exactly like its HIDDEN ITEM reference image, fully visible, outlined, white inside, never solid black. Keep everything else the same.`,
+        `CORRECTION: in the previous attempt ${notes.join("; and ")}. Draw the whole page again with EVERY hidden item present exactly once, each looking exactly like its HIDDEN ITEM reference image, its complete outline fully visible, white inside, never solid black, and still cleverly hidden in the busy scene. Keep everything else the same.`,
       );
       const retryCheck = await verifySeekItems({ sheetBase64: sheetBase64(retried), items });
       // An unreadable check of the redraw proves nothing about it: keep the first drawing.
-      if (retryCheck.ok) {
-        const retryMissing = retryCheck.entries.filter((entry) => !entry.found).length;
-        if (retryMissing <= missing) {
-          sheet = retried;
-          check = retryCheck.entries;
-          missing = retryMissing;
-        }
+      if (retryCheck.ok && problems(retryCheck) <= worst) {
+        sheet = retried;
+        verified = retryCheck;
+        worst = problems(retryCheck);
       }
     } catch {
-      /* keep the first drawing; the missing items are pasted in below */
+      /* keep the first drawing; truly missing items are pasted in below */
     }
   }
 
-  if (missing > 0) {
-    const gaps = items.filter((_, i) => !check[i]?.found);
+  let check = verified.entries;
+  // Only when the check ran and found no trace of the item at all (see above).
+  const gaps = verified.ok
+    ? items.filter((_, i) => !check[i]?.found && !verified.drawnOffDesign[i])
+    : [];
+  if (gaps.length > 0) {
     const pasted = await compositeSeekItems({ sheetBase64: sheetBase64(sheet), items: gaps });
     const byId = new Map(pasted.entries.map((entry) => [entry.itemId, entry]));
     check = check.map((entry) => byId.get(entry.itemId) ?? entry);
@@ -402,8 +412,10 @@ export function createPhotoHandlers(): Pick<
         canvas,
         input.designTheme,
         seekPromptItems(input.seekItems),
+        input.seekDifficulty,
       );
       const reshaped = canvas.orientation !== layout.orientation;
+      const seekScene = (input.seekItems?.length ?? 0) > 0;
 
       return drawFromReferences(
         "photoToColoring",
@@ -412,7 +424,9 @@ export function createPhotoHandlers(): Pick<
           {
             base64: photo.base64,
             mediaType: photo.mediaType,
-            caption: input.designTheme
+            caption: seekScene
+              ? `REFERENCE PHOTOGRAPH — the stars of the page: the people in it (how many, their faces, hair, expressions, poses and arrangement) must carry over exactly. Everything around them is a NEW seek-and-find scene, as the instructions say${input.designTheme ? ", in the DESIGN THEME's world" : ", grown from this photo's setting"}. Outlines only: never fill regions with solid black.`
+              : input.designTheme
               ? `REFERENCE PHOTOGRAPH — the people in it (how many, their faces, hair, expressions, poses and arrangement) must carry over exactly; the setting, costumes and drawing style follow the DESIGN THEME in the instructions. Outlines only: never fill regions with solid black.`
               : reshaped
               ? `REFERENCE PHOTOGRAPH — draw every person and key object in it faithfully, recomposed for a ${canvas.orientation} page as the canvas rules say. Outlines only: never fill regions with solid black. Do not add people, objects, or background scribbles.`
