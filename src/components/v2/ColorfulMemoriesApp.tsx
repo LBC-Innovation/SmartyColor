@@ -54,6 +54,7 @@ import { copyPhotoToAlbum, payForExtraPage } from "@/lib/library/client";
 import { projectMetaFromLibrary } from "@/lib/v2/cloudLibrary";
 import type { GuestLimitScope } from "@/lib/guestLimit";
 import { formatCredits } from "@/lib/credits/money";
+import { REDRAW_ALL } from "@/content/seekAndFind";
 import { freeEditsPerSheet, sheetUsageCostCents } from "@/lib/credits/pricing";
 import { readIntent } from "@/lib/marketing/copy";
 import type { QuickFixKind } from "@/lib/photo/sheetQuickFixes";
@@ -338,6 +339,33 @@ export function ColorfulMemoriesApp() {
       return 0;
     }
     return enqueuePages(take, options);
+  }
+
+  // ---- "Redraw all pages" (album settings) -------------------------------------------
+  // After the game or the theme is turned off, every page is drawn again with the album's current
+  // settings. Each redraw is a new version in the shape the page has now; the old one is kept.
+  const redrawPhotos = photos.filter((p) => p.remote && activePageVersion(p));
+  const redrawCostCents =
+    pagePriceCents == null
+      ? 0
+      : redrawPhotos.reduce((sum, p) => sum + (codeCoversAction(code, "generation", p) ? 0 : pagePriceCents), 0);
+  const pagesWithItems = redrawPhotos.filter((p) => {
+    const page = activePageVersion(p);
+    return (page ? (p.seekChecks?.[page.id] ?? []) : []).length > 0;
+  }).length;
+
+  function redrawOptions(p: V2PhotoEntry): GenerateOptions {
+    const source = pageSourceVersion(p);
+    if (source) return { source, addVersion: true };
+    const shape = activePageVersion(p)?.orientation;
+    return { addVersion: true, ...(shape && shape !== photoOrientation(p) ? { orientation: shape } : {}) };
+  }
+
+  function redrawAllPages() {
+    const targets = photosRef.current.filter((p) => p.remote && activePageVersion(p) && !p.generating);
+    let queued = 0;
+    for (const p of targets) queued += queue.enqueue([p.id], redrawOptions(p));
+    if (queued > 0) toast.info(REDRAW_ALL.started(queued));
   }
 
   /**
@@ -1680,6 +1708,22 @@ export function ColorfulMemoriesApp() {
           seek={activeProject?.role === "contributor" ? null : (activeProject?.seek ?? null)}
           onSeekSaved={(seek) => setProjectSeek(activeProjectId, seek)}
           hasPages={photos.some((p) => Boolean(activePageVersion(p)))}
+          redraw={
+            signedIn && activeProject?.role !== "contributor"
+              ? {
+                  pageCount: redrawPhotos.length,
+                  pagesWithItems,
+                  costCents: redrawCostCents,
+                  balanceCents,
+                  busy: queue.running + queue.queued > 0,
+                  onRedraw: redrawAllPages,
+                  onAddCredit: (shortfall) => {
+                    setThemeOpen(false);
+                    setAddCreditFor(shortfall);
+                  },
+                }
+              : undefined
+          }
           onClose={() => setThemeOpen(false)}
         />
       ) : null}

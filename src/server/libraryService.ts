@@ -345,7 +345,11 @@ export async function updateProject(
     if (curErr) return err(curErr.message);
     if (!current) return NOT_FOUND;
     const currentDifficulty = (current.seek_difficulty ?? null) as string | null;
-    if (currentDifficulty !== patch.seekDifficulty) {
+    // Turning the game off is always allowed, even once pages exist: pages already drawn keep their
+    // hidden items until the owner redraws them, and the front page is no longer added to the book.
+    // It cannot be turned back on (the rule below refuses a game for a book that has pages).
+    const turningOff = patch.seekDifficulty === null && currentDifficulty !== null;
+    if (currentDifficulty !== patch.seekDifficulty && !turningOff) {
       if (current.seek_locked_at) {
         return err("The difficulty is set once your first page is made.", SEEK_LOCKED_CODE);
       }
