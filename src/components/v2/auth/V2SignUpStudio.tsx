@@ -14,11 +14,19 @@ import { V2PasswordField } from "@/components/v2/auth/V2PasswordField";
 import { ACCOUNT_CREDIT_LINE, SIGN_UP } from "@/content/marketing";
 import { friendlySignUpError, type FriendlySignUpError } from "@/lib/auth/friendlyAuthError";
 import { safeNextPath } from "@/lib/auth/nextPath";
+import type { OAuthProvider } from "@/lib/auth/oauthProviders";
+import { V2OAuthButtons } from "@/components/v2/auth/V2OAuthButtons";
 import { firstAlbumDestination } from "@/lib/v2/firstAlbum";
 import { fillCopy, formatFreeSheets } from "@/lib/marketing/copy";
 import { track } from "@/lib/track";
 
-export function V2SignUpStudio({ welcomeFreeSheets }: { welcomeFreeSheets: number | null }) {
+export function V2SignUpStudio({
+  welcomeFreeSheets,
+  oauthProviders,
+}: {
+  welcomeFreeSheets: number | null;
+  oauthProviders: OAuthProvider[];
+}) {
   const router = useRouter();
   const searchParams = useSearchParams();
   const inviteId = searchParams.get("invite");
@@ -142,6 +150,8 @@ export function V2SignUpStudio({ welcomeFreeSheets }: { welcomeFreeSheets: numbe
             {creditLine}
           </p>
         ) : null}
+
+        <V2OAuthButtons providers={oauthProviders} next={invite || next ? destination : null} />
 
         <div className="mt-6 space-y-4">
           <div>
