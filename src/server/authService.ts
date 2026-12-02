@@ -21,7 +21,7 @@ function profileToUser(
     id: authUser.id,
     email: authUser.email,
     displayName: profile.display_name ?? authUser.email.split("@")[0] ?? "",
-    avatarUrl: profile.avatar_url ?? undefined,
+    avatarUrl: profile.avatar_url || undefined,
     createdAt: profile.created_at,
     permissions: authUser.permissions,
     planTier: profile.plan_tier,

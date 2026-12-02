@@ -3,8 +3,9 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { ArrowDownLeft, ArrowUpRight, KeyRound, Loader2, UserPen } from "lucide-react";
+import { ArrowDownLeft, ArrowUpRight, ImageOff, KeyRound, Loader2, UserPen } from "lucide-react";
 import { V2StudioFrame } from "@/components/v2/V2Chrome";
+import { useV2Toast } from "@/components/v2/V2Toast";
 import { V2ReferralPanel } from "@/components/v2/account/V2ReferralPanel";
 import { V2SavedAddressPanel } from "@/components/v2/account/V2SavedAddressPanel";
 import { V2SignInMethodsPanel } from "@/components/v2/account/V2SignInMethodsPanel";
@@ -34,8 +35,10 @@ function describeReason(reason: string, note: string | null): string {
 }
 
 export function V2AccountStudio({ oauthProviders }: { oauthProviders: OAuthProvider[] }) {
-  const { user, loading: authLoading } = useAuth();
+  const { user, loading: authLoading, refreshUser } = useAuth();
   const router = useRouter();
+  const toast = useV2Toast();
+  const [removingPhoto, setRemovingPhoto] = useState(false);
 
   const [ledger, setLedger] = useState<CreditLedgerEntry[] | null>(null);
   const [ledgerError, setLedgerError] = useState<string | null>(null);
@@ -78,6 +81,20 @@ export function V2AccountStudio({ oauthProviders }: { oauthProviders: OAuthProvi
   }
 
   const name = user.displayName || user.email.split("@")[0];
+
+  async function removePhoto() {
+    setRemovingPhoto(true);
+    const result = await api.removeAvatar();
+    if (api.isError(result)) {
+      setRemovingPhoto(false);
+      toast.error(result.error.message, "Photo not removed");
+      return;
+    }
+    await refreshUser();
+    setRemovingPhoto(false);
+    toast.success({ title: "Photo removed", message: "Your initial shows instead." });
+  }
+
   const joined = new Date(user.createdAt);
   const signInMethods = user.signInMethods ?? ["email"];
   // A Google / Facebook-only account has no password to change yet.
@@ -139,6 +156,21 @@ export function V2AccountStudio({ oauthProviders }: { oauthProviders: OAuthProvi
                     <KeyRound className="h-4 w-4" aria-hidden />
                     {passwordLabel}
                   </button>
+                  {user.avatarUrl ? (
+                    <button
+                      type="button"
+                      className="v2-btn-outline text-sm"
+                      onClick={() => void removePhoto()}
+                      disabled={removingPhoto}
+                    >
+                      {removingPhoto ? (
+                        <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
+                      ) : (
+                        <ImageOff className="h-4 w-4" aria-hidden />
+                      )}
+                      Remove photo
+                    </button>
+                  ) : null}
                 </div>
               </section>
 

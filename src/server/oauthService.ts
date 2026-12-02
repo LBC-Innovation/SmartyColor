@@ -37,8 +37,13 @@ export const OAUTH_CALLBACK_PATH = "/auth/oauth/callback";
 /** Long enough to pick an account and approve; the provider step rarely takes more than a minute. */
 export const OAUTH_FLOW_MAX_AGE = 10 * 60;
 export const OAUTH_SESSION_MAX_AGE = 2 * 60;
-/** An account created this recently by this sign-in counts as new (attribution, welcome path). */
-const NEW_ACCOUNT_WINDOW_MS = 10 * 60 * 1000;
+/**
+ * An account created this recently by this sign-in counts as new (attribution, welcome path).
+ * Supabase creates the account seconds before our callback runs, so keep this short: an existing
+ * account signing in again soon after it was made should land on the home dashboard, not the
+ * new-account book choice.
+ */
+const NEW_ACCOUNT_WINDOW_MS = 2 * 60 * 1000;
 
 export type OAuthMode = "signin" | "link";
 
@@ -72,19 +77,26 @@ export type OAuthHandoff = {
   isNewAccount: boolean;
 };
 
-type GoTrueSession = {
+export type GoTrueSession = {
   access_token: string;
   refresh_token: string;
   expires_at?: number;
   expires_in?: number;
+  /** The provider's own access token (Supabase-hosted flows only); used once for the profile photo. */
+  provider_token?: string | null;
   user: {
     id: string;
     email?: string;
     created_at?: string;
     user_metadata?: Record<string, unknown>;
-    identities?: { provider: string }[];
+    identities?: { provider: string; identity_data?: Record<string, unknown> }[];
   };
 };
+
+/** What this provider told Supabase about the person (name, photo…), falling back to the merged metadata. */
+export function providerIdentityData(session: GoTrueSession, provider: OAuthProvider): Record<string, unknown> {
+  return session.user.identities?.find((i) => i.provider === provider)?.identity_data ?? session.user.user_metadata ?? {};
+}
 
 function log(level: string, message: string, ctx: Record<string, unknown> = {}) {
   console.log(JSON.stringify({ level, message, ...ctx }));
