@@ -37,8 +37,13 @@ export const OAUTH_CALLBACK_PATH = "/auth/oauth/callback";
 /** Long enough to pick an account and approve; the provider step rarely takes more than a minute. */
 export const OAUTH_FLOW_MAX_AGE = 10 * 60;
 export const OAUTH_SESSION_MAX_AGE = 2 * 60;
-/** An account created this recently by this sign-in counts as new (attribution, welcome path). */
-const NEW_ACCOUNT_WINDOW_MS = 10 * 60 * 1000;
+/**
+ * An account created this recently by this sign-in counts as new (attribution, welcome path).
+ * Supabase creates the account seconds before our callback runs, so keep this short: an existing
+ * account signing in again soon after it was made should land on the home dashboard, not the
+ * new-account book choice.
+ */
+const NEW_ACCOUNT_WINDOW_MS = 2 * 60 * 1000;
 
 export type OAuthMode = "signin" | "link";
 
