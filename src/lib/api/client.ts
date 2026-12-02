@@ -1,6 +1,7 @@
 import type { ShippingChoice, ShippingLevel } from "@/lib/orders/shippingLevels";
 import type { AdminUser, ApiResult, User } from "@/lib/api/types";
 import type { FeatureAccess } from "@/lib/auth/features";
+import type { OAuthProvider } from "@/lib/auth/oauthProviders";
 import type { BookBindingId } from "@/lib/print/bookBindings";
 import type { BookCoverDesign } from "@/lib/print/bookCover";
 import type { SignedUpload } from "@/lib/library/types";
@@ -36,6 +37,8 @@ const SESSION_AGNOSTIC_PATHS = [
   "/auth/logout",
   "/auth/refresh",
   "/auth/password-reset",
+  // Picking up a Google / Facebook sign-in replaces whatever session was there.
+  "/auth/oauth/session",
   // A background page-view record must never sign anyone out.
   "/page-views",
 ];
@@ -320,6 +323,26 @@ export async function register(email: string, password: string): Promise<ApiResu
     method: "POST",
     body: JSON.stringify({ email, password }),
   });
+}
+
+export type OAuthSessionHandoff = {
+  session: { access_token: string; refresh_token: string; expires_at: number | null };
+  provider: OAuthProvider;
+  mode: "signin" | "link";
+  next: string | null;
+  isNewAccount: boolean;
+};
+
+/** Picks up (once) the session the Google / Facebook callback made, and stores it like a password sign-in. */
+export async function takeOAuthSession(): Promise<ApiResult<OAuthSessionHandoff>> {
+  const result = await request<OAuthSessionHandoff>("/auth/oauth/session", { method: "POST" });
+  if (!isError(result)) storeSession(result.data.session);
+  return result;
+}
+
+/** Account page: start connecting Google / Facebook to this account. Returns where to send the browser. */
+export function startOAuthLink(provider: OAuthProvider): Promise<ApiResult<{ url: string }>> {
+  return request("/auth/oauth/link", { method: "POST", body: JSON.stringify({ provider }) });
 }
 
 /** Emails a reset link. The server picks where the link lands; never pass a redirect from here. */

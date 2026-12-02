@@ -22,6 +22,8 @@ export interface User {
   creditsBalanceCents: number;
   /** Product lines this account can open. */
   features: FeatureAccess;
+  /** How this account can sign in: "email" (password) and/or "google", "facebook". */
+  signInMethods?: string[];
 }
 
 export interface AdminUser {

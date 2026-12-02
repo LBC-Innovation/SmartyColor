@@ -1651,6 +1651,35 @@ export const SIGN_UP = {
   goToSignIn: "Go to sign in",
 };
 
+/** "Continue with Google / Facebook" on sign-in, sign-up and Account → Sign-in methods. */
+export const SOCIAL_SIGN_IN = {
+  continueWith: "Continue with {provider}",
+  orEmail: "or use your email",
+  sameEmailHint:
+    "Already have an account? Use the {provider} account with the same email and you'll land right in it.",
+  finishingTitle: "Signing you in…",
+  finishingFailedTitle: "We couldn't finish signing you in",
+  tryAgain: "Back to sign in",
+  linked: "{provider} is connected. You can use it to sign in from now on.",
+  methodsTitle: "Sign-in methods",
+  methodsBody: "Connect Google or Facebook to sign in with one tap. Your albums, orders and wallet stay the same.",
+  connected: "Connected",
+  connect: "Connect",
+  passwordMethod: "Email and password",
+  noPassword: "No password yet",
+  setPassword: "Set a password",
+  errors: {
+    cancelled: "Sign-in was cancelled. You can try again or use your email.",
+    no_email:
+      "{provider} didn't share an email address with us, and we need one for your account. Allow email access and try again, or use your email.",
+    expired: "That sign-in took too long or was opened in another browser. Please try again.",
+    suspended: "This account is suspended. Contact us if you think that's a mistake.",
+    already_linked: "That account is already connected to a different Colorful Memories account.",
+    linking_disabled: "Connecting another sign-in isn't available yet. You can still sign in with your email.",
+    failed: "We couldn't sign you in with that account. Please try again or use your email.",
+  },
+} as const;
+
 export const PASSWORD_RESET = {
   forgotTitle: "Forgot your password?",
   forgotBody: "Enter your email and we'll send you a link to choose a new one.",

@@ -7,6 +7,8 @@ import { ArrowDownLeft, ArrowUpRight, KeyRound, Loader2, UserPen } from "lucide-
 import { V2StudioFrame } from "@/components/v2/V2Chrome";
 import { V2ReferralPanel } from "@/components/v2/account/V2ReferralPanel";
 import { V2SavedAddressPanel } from "@/components/v2/account/V2SavedAddressPanel";
+import { V2SignInMethodsPanel } from "@/components/v2/account/V2SignInMethodsPanel";
+import type { OAuthProvider } from "@/lib/auth/oauthProviders";
 import { V2AddCreditForm } from "@/components/v2/credits/V2AddCreditForm";
 import { useCreditCheckoutReturn } from "@/components/v2/credits/useCreditCheckoutReturn";
 import { ChangePasswordModal, EditProfileModal } from "@/components/v2/auth/V2UserMenu";
@@ -31,7 +33,7 @@ function describeReason(reason: string, note: string | null): string {
   return note?.trim() || (humanized ? humanized[0].toUpperCase() + humanized.slice(1) : "Adjustment");
 }
 
-export function V2AccountStudio() {
+export function V2AccountStudio({ oauthProviders }: { oauthProviders: OAuthProvider[] }) {
   const { user, loading: authLoading } = useAuth();
   const router = useRouter();
 
@@ -77,6 +79,9 @@ export function V2AccountStudio() {
 
   const name = user.displayName || user.email.split("@")[0];
   const joined = new Date(user.createdAt);
+  const signInMethods = user.signInMethods ?? ["email"];
+  // A Google / Facebook-only account has no password to change yet.
+  const passwordLabel = signInMethods.includes("email") ? "Change password" : "Set a password";
 
   return (
     <V2StudioFrame>
@@ -132,10 +137,17 @@ export function V2AccountStudio() {
                   </button>
                   <button type="button" className="v2-btn-outline text-sm" onClick={() => setModal("password")}>
                     <KeyRound className="h-4 w-4" aria-hidden />
-                    Change password
+                    {passwordLabel}
                   </button>
                 </div>
               </section>
+
+              {/* ---- Google / Facebook / password */}
+              <V2SignInMethodsPanel
+                providers={oauthProviders}
+                signInMethods={signInMethods}
+                onSetPassword={() => setModal("password")}
+              />
 
               {/* ---- saved address */}
               <V2SavedAddressPanel userId={user.id} />

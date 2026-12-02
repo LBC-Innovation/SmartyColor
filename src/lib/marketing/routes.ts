@@ -9,7 +9,13 @@ export function isMarketingPath(pathname: string): boolean {
 }
 
 /** Sign-in, sign-up and password recovery. A dead session never redirects away from these. */
-export const AUTH_PATHS = ["/sign-in", "/sign-up", "/forgot-password", "/reset-password"] as const;
+export const AUTH_PATHS = [
+  "/sign-in",
+  "/sign-in/complete",
+  "/sign-up",
+  "/forgot-password",
+  "/reset-password",
+] as const;
 
 export function isAuthPath(pathname: string): boolean {
   return (AUTH_PATHS as readonly string[]).includes(pathname);

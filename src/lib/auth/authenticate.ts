@@ -8,6 +8,8 @@ export type AuthUser = {
   permissions: string[];
   features: FeatureAccess;
   amr: string[] | null;
+  /** Supabase's list of linked sign-in methods ("email", "google", "facebook"). */
+  providers: string[];
 };
 
 function log(level: string, message: string, ctx: Record<string, unknown> = {}) {
@@ -75,6 +77,11 @@ export async function authenticateBearer(
       permissions: (user.app_metadata?.permissions as string[] | undefined) ?? [],
       features: effectiveFeatureAccess(user.app_metadata?.features),
       amr,
+      providers: Array.isArray(user.app_metadata?.providers)
+        ? (user.app_metadata.providers as unknown[]).filter((p): p is string => typeof p === "string")
+        : user.app_metadata?.provider
+          ? [String(user.app_metadata.provider)]
+          : [],
     },
   };
 }

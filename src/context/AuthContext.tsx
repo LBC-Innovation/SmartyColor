@@ -23,6 +23,8 @@ interface AuthContextValue {
   session: AuthSessionState;
   signIn: (email: string, password: string) => Promise<string | null>;
   signUp: (email: string, password: string) => Promise<string | null>;
+  /** Finish a Google / Facebook sign-in (on /sign-in/complete): store its session and load the account. */
+  completeOAuthSignIn: () => Promise<{ error: string } | { handoff: api.OAuthSessionHandoff }>;
   signOut: () => Promise<void>;
   refreshUser: () => Promise<void>;
   /** Apply a wallet balance the server just reported, without a round trip. */
@@ -162,6 +164,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return null;
   };
 
+  const completeOAuthSignIn = async (): Promise<{ error: string } | { handoff: api.OAuthSessionHandoff }> => {
+    const result = await api.takeOAuthSession();
+    if (api.isError(result)) return { error: result.error.message };
+    const meResult = await api.fetchMe();
+    if (api.isError(meResult)) return { error: meResult.error.message };
+    applyAuthenticated(meResult.data);
+    return { handoff: result.data };
+  };
+
   const signOut = async (): Promise<void> => {
     await api.logout();
     // Cached library images are tied to the account; don't leave them on a shared device.
@@ -171,7 +182,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   return (
     <AuthContext.Provider
-      value={{ user, loading, session, signIn, signUp, signOut, refreshUser, setCreditsBalance }}
+      value={{
+        user,
+        loading,
+        session,
+        signIn,
+        signUp,
+        completeOAuthSignIn,
+        signOut,
+        refreshUser,
+        setCreditsBalance,
+      }}
     >
       {children}
     </AuthContext.Provider>
