@@ -12,7 +12,7 @@ import { SIGN_IN, PASSWORD_RESET } from "@/content/marketing";
 import { friendlySignInError } from "@/lib/auth/friendlyAuthError";
 import { firstAlbumDestination } from "@/lib/v2/firstAlbum";
 import { safeNextPath, withNextParam } from "@/lib/auth/nextPath";
-import { oauthErrorCode, type OAuthProvider } from "@/lib/auth/oauthProviders";
+import { oauthErrorCode, visibleOAuthProviders, type OAuthProvider } from "@/lib/auth/oauthProviders";
 import { V2OAuthButtons, oauthErrorMessage } from "@/components/v2/auth/V2OAuthButtons";
 
 export function V2SignInStudio({ oauthProviders }: { oauthProviders: OAuthProvider[] }) {
@@ -93,7 +93,7 @@ export function V2SignInStudio({ oauthProviders }: { oauthProviders: OAuthProvid
         <h1 className="v2-brand-title text-2xl text-v2-ink">{SIGN_IN.title}</h1>
         <p className="mt-2 text-sm leading-relaxed text-v2-muted">{SIGN_IN.subtitle}</p>
 
-        <V2OAuthButtons providers={oauthProviders} next={safeNext} showSameEmailHint />
+        <V2OAuthButtons providers={visibleOAuthProviders(oauthProviders, searchParams)} next={safeNext} showSameEmailHint />
 
         <div className="mt-6 space-y-4">
           <div>

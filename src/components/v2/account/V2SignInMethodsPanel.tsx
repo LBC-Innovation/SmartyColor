@@ -10,6 +10,7 @@ import {
   OAUTH_PROVIDER_LABEL,
   isOAuthProvider,
   oauthErrorCode,
+  visibleOAuthProviders,
   type OAuthErrorCode,
   type OAuthProvider,
 } from "@/lib/auth/oauthProviders";
@@ -19,7 +20,7 @@ import {
  * with a different email), and shows a Google-only account that it can also set a password.
  */
 export function V2SignInMethodsPanel({
-  providers,
+  providers: enabledProviders,
   signInMethods,
   onSetPassword,
 }: {
@@ -30,6 +31,9 @@ export function V2SignInMethodsPanel({
   onSetPassword: () => void;
 }) {
   const searchParams = useSearchParams();
+  // A review-only provider (see REVIEW_ONLY_PROVIDERS) still shows once it's connected.
+  const visible = visibleOAuthProviders(enabledProviders, searchParams);
+  const providers = enabledProviders.filter((p) => visible.includes(p) || signInMethods.includes(p));
   const linkedParam = searchParams.get("linked");
   const linked = isOAuthProvider(linkedParam) ? linkedParam : null;
   const urlError = oauthErrorCode(searchParams.get("oauth_error"));
