@@ -13,11 +13,11 @@ export const metadata: Metadata = {
 
 // Analytics, advertising, opt-out and IP address / location wording below is a draft for Zach (or counsel) to
 // approve. Not legal advice.
-const UPDATED = "November 27, 2026";
+const UPDATED = "December 2, 2026";
 
-function Section({ title, children }: { title: string; children: React.ReactNode }) {
+function Section({ title, id, children }: { title: string; id?: string; children: React.ReactNode }) {
   return (
-    <section className="mt-10">
+    <section id={id} className="mt-10 scroll-mt-24">
       <h2 className="text-xl font-semibold text-v2-ink">{title}</h2>
       <div className="mt-3 space-y-3 text-[15px] leading-relaxed text-v2-navy">{children}</div>
     </section>
@@ -67,6 +67,14 @@ export default function TermsPage() {
           <p>
             <strong>Your account.</strong> Email address, display name, optional avatar, and a wallet
             balance. Passwords are handled by our sign-in provider (Supabase) and are never visible to us.
+          </p>
+          <p>
+            <strong>Signing in with Google or Facebook.</strong> If you choose to, Google or Facebook tells us
+            your name, email address, a link to your profile picture and an account number that only works for
+            our app. We use your name as your display name and your email to find or create your account. If
+            you don&apos;t have a profile photo with us yet, we keep a small copy of your Google or Facebook
+            picture as your avatar; you can remove it any time in Account. We never get your password,
+            contacts, friends or posts, and we never post anything for you.
           </p>
           <p>
             <strong>Your photos and coloring pages.</strong> When you are signed in, the photos you upload,
@@ -201,7 +209,7 @@ export default function TermsPage() {
           <p>You can clear all of this at any time through your browser’s site-data settings.</p>
         </Section>
 
-        <Section title="Deleting your information">
+        <Section title="Deleting your information" id="deleting-your-information">
           <p>
             <strong>Deleting a photo.</strong> When you delete a photo, we permanently delete it from our
             storage, along with every coloring page and version made from it. Any share link to one of its
@@ -258,6 +266,12 @@ export default function TermsPage() {
             </a>{" "}
             and we’ll delete your account, every album, photo and coloring page, the book files we kept, and
             your activity history. We keep records of completed purchases where we’re required to.
+          </p>
+          <p>
+            <strong>Disconnecting Google or Facebook.</strong> To stop signing in with one of them, remove
+            Colorful Memories in your Google account under Third-party connections, or in Facebook under
+            Settings &amp; privacy → Settings → Apps and websites. That only stops the sign-in. To delete your
+            account and everything in it, email us as above.
           </p>
         </Section>
 

@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { cookies } from "next/headers";
 import { OAUTH_COMPLETE_PATH, type OAuthErrorCode } from "@/lib/auth/oauthProviders";
 import { attributionFromRequest } from "@/lib/marketing/attribution";
+import { copyProviderAvatar } from "@/server/avatarService";
 import {
   OAUTH_FLOW_COOKIE,
   OAUTH_SESSION_COOKIE,
@@ -15,6 +16,7 @@ import {
   googleDirectSession,
   isNewAccount,
   isSuspended,
+  providerIdentityData,
   setUpNewAccount,
   siteOrigin,
 } from "@/server/oauthService";
@@ -70,6 +72,14 @@ export async function GET(request: Request) {
 
   const isNew = flow.mode === "signin" && isNewAccount(session);
   if (isNew) await setUpNewAccount(session, attributionFromRequest(request));
+  // An account without a picture (new, or an existing one signing in / connecting) gets the
+  // provider's photo. Skipped quickly when it already has one; never fails the sign-in.
+  await copyProviderAvatar({
+    userId: session.user.id,
+    provider: flow.provider,
+    identityData: providerIdentityData(session, flow.provider),
+    providerToken: session.provider_token,
+  });
 
   const expiresAt =
     session.expires_at ?? (session.expires_in ? Math.floor(Date.now() / 1000) + session.expires_in : null);

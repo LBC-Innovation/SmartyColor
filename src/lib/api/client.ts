@@ -345,6 +345,11 @@ export function startOAuthLink(provider: OAuthProvider): Promise<ApiResult<{ url
   return request("/auth/oauth/link", { method: "POST", body: JSON.stringify({ provider }) });
 }
 
+/** Account → Remove photo. */
+export function removeAvatar(): Promise<ApiResult<{ success: boolean }>> {
+  return request<{ success: boolean }>("/auth/me/avatar", { method: "DELETE" });
+}
+
 /** Emails a reset link. The server picks where the link lands; never pass a redirect from here. */
 export async function requestPasswordReset(email: string): Promise<ApiResult<{ success: boolean }>> {
   return request<{ success: boolean }>("/auth/password-reset/request", {

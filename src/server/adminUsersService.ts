@@ -1,4 +1,5 @@
 import { removePrefix } from "@/server/storage/libraryFiles";
+import { removeAllAvatarFiles } from "@/server/avatarService";
 import type { AdminUser, ApiResult, CustomerCost } from "@/lib/api/types";
 import { DEFAULT_STORAGE_USD_PER_GB_MONTH } from "@/lib/finance/types";
 import { USERMANAGE_PERMISSIONS } from "@/lib/api/types";
@@ -144,7 +145,7 @@ export async function listAdminUsers(): Promise<ApiResult<AdminUser[]>> {
       id: u.id,
       email: u.email,
       displayName: (profile as { display_name?: string | null }).display_name ?? null,
-      avatarUrl: (profile as { avatar_url?: string | null }).avatar_url ?? null,
+      avatarUrl: (profile as { avatar_url?: string | null }).avatar_url || null,
       status,
       permissions: (u.app_metadata?.permissions as string[] | undefined) ?? [],
       emailConfirmed: !!u.email_confirmed_at,
@@ -508,6 +509,11 @@ export async function deleteUser(id: string, adminId: string): Promise<ApiResult
     await removePrefix(id, { actorId: adminId, source: "account_delete" });
   } catch (e) {
     log("warn", "Library file purge failed", { targetId: id, error: String(e) });
+  }
+  try {
+    await removeAllAvatarFiles(id);
+  } catch (e) {
+    log("warn", "Avatar purge failed", { targetId: id, error: String(e) });
   }
   log("info", "User deleted", { adminId, targetId: id });
   return { data: { success: true }, error: null };
