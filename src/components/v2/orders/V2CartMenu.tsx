@@ -2,11 +2,20 @@
 
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { BookOpen, Loader2, Plus, ShoppingCart, Trash2 } from "lucide-react";
+import { CancelPackageModal } from "@/components/v2/book-packages/CancelPackageModal";
+import { SIGNED_IN_HOME } from "@/components/v2/nav-config";
+import { useV2Studio } from "@/components/v2/V2StudioProvider";
+import { useV2Toast } from "@/components/v2/V2Toast";
+import { BOOK_PACKAGES } from "@/content/marketing";
 import { useAuth } from "@/context/AuthContext";
 import * as api from "@/lib/api/client";
+import { fillPackageCopy } from "@/lib/bookPackages/copy";
+import { notifyPackageChanged } from "@/lib/bookPackages/events";
 import { cn } from "@/lib/cn";
-import { BOOK_CARTS_CHANGED_EVENT, bookCartHref, type BookCartSummary } from "@/lib/orders/cartTypes";
+import { formatCredits } from "@/lib/credits/money";
+import { BOOK_CARTS_CHANGED_EVENT, bookCartHref, isSavedCart, type BookCartSummary } from "@/lib/orders/cartTypes";
 import { getBookFormat, isPrintBindingId } from "@/lib/print/bookBindings";
 
 function formatName(bindingId: string | null): string | null {
@@ -71,6 +80,11 @@ export function V2CartMenu() {
   const [open, setOpen] = useState(false);
   const [confirmingId, setConfirmingId] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  /** A prepaid book being removed: the cancel-and-refund dialog is open for it. */
+  const [refundTarget, setRefundTarget] = useState<BookCartSummary | null>(null);
+  const { deleteProject, activeProjectId } = useV2Studio();
+  const toast = useV2Toast();
+  const router = useRouter();
   const rootRef = useRef<HTMLDivElement>(null);
   const panelId = useId();
 
@@ -100,6 +114,36 @@ export function V2CartMenu() {
     setConfirmingId(null);
     if (api.isError(result)) return;
     setCarts((prev) => prev?.filter((c) => c.id !== id) ?? prev);
+    window.dispatchEvent(new Event(BOOK_CARTS_CHANGED_EVENT));
+  }
+
+  /** The prepaid book was refunded: take it out of the cart, and delete the album when asked. */
+  async function onPackageCanceled(cart: BookCartSummary, result: { refundCents: number; deleteAlbum: boolean }) {
+    const refund = formatCredits(result.refundCents);
+    const albumId = cart.projectId;
+    if (albumId) notifyPackageChanged(albumId);
+    if (isSavedCart(cart)) await api.deleteBookCart(cart.id);
+    setCarts((prev) => prev?.filter((c) => c.id !== cart.id) ?? prev);
+    setRefundTarget(null);
+    if (result.deleteAlbum && albumId) {
+      const goHome = albumId === activeProjectId;
+      try {
+        await deleteProject(albumId, { loadNextInBackground: goHome });
+        toast.success({
+          title: BOOK_PACKAGES.cancelDoneTitle,
+          message: fillPackageCopy(BOOK_PACKAGES.cancelDoneDeleted, { refund }) ?? "",
+        });
+        if (goHome) router.push(SIGNED_IN_HOME);
+      } catch {
+        // The refund stands; the album stays as a normal album and can be deleted again.
+        toast.error(fillPackageCopy(BOOK_PACKAGES.cancelDeleteFailed, { refund }) ?? "Could not delete the album.");
+      }
+    } else {
+      toast.success({
+        title: BOOK_PACKAGES.cancelDoneTitle,
+        message: fillPackageCopy(BOOK_PACKAGES.cancelDoneBody, { refund }) ?? "",
+      });
+    }
     window.dispatchEvent(new Event(BOOK_CARTS_CHANGED_EVENT));
   }
 
@@ -175,9 +219,20 @@ export function V2CartMenu() {
                       <div className="min-w-0 flex-1">
                         <p className="truncate text-sm font-semibold text-v2-ink">{cart.title}</p>
                         <p className="truncate text-xs text-v2-muted">
-                          {[format, cart.pageCount > 0 ? `${cart.pageCount} pages` : null]
-                            .filter(Boolean)
-                            .join(" · ") || "Just started"}
+                          {cart.package
+                            ? [
+                                BOOK_PACKAGES.cartPrepaid,
+                                format,
+                                fillPackageCopy(BOOK_PACKAGES.cartPagesMade, {
+                                  made: Math.min(cart.package.pagesUsed, cart.package.includedPages),
+                                  included: cart.package.includedPages,
+                                }),
+                              ]
+                                .filter(Boolean)
+                                .join(" · ")
+                            : [format, cart.pageCount > 0 ? `${cart.pageCount} pages` : null]
+                                .filter(Boolean)
+                                .join(" · ") || "Just started"}
                         </p>
                         <p className="truncate text-[11px] text-v2-muted">
                           {ago(cart.updatedAt)}
@@ -214,7 +269,16 @@ export function V2CartMenu() {
                             type="button"
                             className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-v2-muted transition hover:bg-red-50 hover:text-red-600"
                             aria-label={`Remove ${cart.title} from cart`}
-                            onClick={() => setConfirmingId(cart.id)}
+                            onClick={() => {
+                              // A prepaid book comes out of the cart only by canceling it, which
+                              // shows the refund first.
+                              if (cart.package && cart.projectId) {
+                                setOpen(false);
+                                setRefundTarget(cart);
+                              } else {
+                                setConfirmingId(cart.id);
+                              }
+                            }}
                           >
                             <Trash2 className="h-4 w-4" aria-hidden />
                           </button>
@@ -238,6 +302,16 @@ export function V2CartMenu() {
             </Link>
           </div>
         </div>
+      ) : null}
+
+      {refundTarget?.projectId ? (
+        <CancelPackageModal
+          albumId={refundTarget.projectId}
+          photoCount={refundTarget.photoCount}
+          initialChoice="keep"
+          onClose={() => setRefundTarget(null)}
+          onCanceled={(result) => onPackageCanceled(refundTarget, result)}
+        />
       ) : null}
     </div>
   );
