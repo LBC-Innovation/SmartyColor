@@ -1,10 +1,12 @@
 import "server-only";
+import { welcomeGiftLastDay } from "@/lib/credits/welcomeGift";
 import type { OutgoingEmail } from "@/server/email/resend";
 
 /**
  * Follow-up emails sent by the daily lifecycle job: an unfinished book reminder, a review request
- * after a book arrives, and a thank-you when a friend's sign-up earns Share with a friend credit. The
- * first two are marketing and carry an unsubscribe link; the referral note is about the account.
+ * after a book arrives, a thank-you when a friend's sign-up earns Share with a friend credit, and two
+ * notices before the sign-up gift expires. The first two are marketing and carry an unsubscribe
+ * link; the others are about the account.
  */
 
 function escapeHtml(value: string): string {
@@ -139,5 +141,72 @@ export function referralCreditEmail(input: { to: string; amountCents: number; ur
     ],
     cta: { label: "Share my link", url: input.url },
     footer: "Sent because your referral reward was added to your wallet.",
+  });
+}
+
+function pagesPhrase(count: number): string {
+  return `${count} free coloring ${count === 1 ? "page" : "pages"}`;
+}
+
+
+/**
+ * The sign-up gift is about to expire. `today` is the last-day notice; otherwise it's the early
+ * reminder. About the account's own balance, so it goes even to accounts that unsubscribed.
+ */
+export function welcomeExpiryEmail(input: {
+  to: string;
+  pages: number;
+  unusedCents: number;
+  expiresAt: string;
+  today: boolean;
+  url: string;
+}): OutgoingEmail {
+  const pages = pagesPhrase(input.pages);
+  const one = input.pages === 1;
+  const expire = one ? "expires" : "expire";
+  const them = one ? "it" : "them";
+  const day = welcomeGiftLastDay(input.expiresAt);
+  return render({
+    to: input.to,
+    subject: input.today ? `Your remaining ${pages} ${expire} today` : `Your ${pages} ${expire} on ${day}`,
+    eyebrow: "Your sign-up gift",
+    heading: input.today ? `Your remaining ${pages} ${expire} today` : `Use your ${pages} by ${day}`,
+    paragraphs: [
+      input.today
+        ? `You still have ${pages} (${usd(input.unusedCents)}) from your sign-up gift. ${one ? "It expires" : "They expire"} at the end of today, and whatever is left comes out of your wallet tonight.`
+        : `You still have ${pages} (${usd(input.unusedCents)}) from your sign-up gift. Use ${them} by the end of ${day}; whatever is left after that expires.`,
+      "Turn a few favorite photos into coloring pages, or put them toward a printed book.",
+    ],
+    cta: { label: "Make coloring pages", url: input.url },
+    footer: "Sent because your sign-up gift is about to expire.",
+  });
+}
+
+/**
+ * Sent once, on the first sign-in after the sign-up gift lands: a welcome, what the gift is, and the
+ * last day it can be used. About the account, so it has no unsubscribe link.
+ */
+export function welcomeEmail(input: {
+  to: string;
+  pages: number | null;
+  giftCents: number;
+  expiresAt: string;
+  url: string;
+}): OutgoingEmail {
+  const day = welcomeGiftLastDay(input.expiresAt);
+  const gift =
+    input.pages && input.pages > 0 ? `${pagesPhrase(input.pages)} (${usd(input.giftCents)})` : `${usd(input.giftCents)} of free credit`;
+  return render({
+    to: input.to,
+    subject: "Welcome to Colorful Memories",
+    eyebrow: "Welcome",
+    heading: "Welcome to Colorful Memories",
+    paragraphs: [
+      `Thanks for joining! As a welcome gift, we've added ${gift} to your wallet, so you can turn your family photos into coloring pages right away.`,
+      `Your free welcome credits can be used for new coloring pages and books through ${day}. After that date they can no longer be used, and any welcome credit you haven't spent is removed from your wallet.`,
+      "Pick a favorite photo to start, or put your pages toward a printed coloring book.",
+    ],
+    cta: { label: "Make your first page", url: input.url },
+    footer: "Sent once, when you joined.",
   });
 }

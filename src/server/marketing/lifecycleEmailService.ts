@@ -2,9 +2,10 @@ import "server-only";
 import { clientOrigin } from "@/lib/auth/clientOrigin";
 import { DIGITAL_FORMAT } from "@/lib/print/bookBindings";
 import { getSupabaseAdmin, getSupabaseAuth } from "@/lib/supabase/service";
-import { referralCreditEmail, reviewRequestEmail, unfinishedBookEmail } from "@/server/email/lifecycleEmails";
+import { referralCreditEmail, reviewRequestEmail, unfinishedBookEmail, welcomeExpiryEmail } from "@/server/email/lifecycleEmails";
 import { emailConfigured, sendEmail, type OutgoingEmail } from "@/server/email/resend";
 import { unsubscribeUrls } from "@/server/marketing/unsubscribe";
+import { chargeableCents } from "@/server/pricingService";
 
 /**
  * The daily follow-up job (/api/cron/lifecycle-emails):
@@ -12,15 +13,18 @@ import { unsubscribeUrls } from "@/server/marketing/unsubscribe";
  *  - review_request: once per account, 2 days after a book is delivered (10 days after it ships
  *    when no delivery date comes back, 3 days after a digital order). Needs REVIEW_URL.
  *  - referral_credit: tells the sharer their friend's sign-up earned them credit.
+ *  - welcome_expiry_soon / welcome_expiry_today: the sign-up gift still has at least one page left
+ *    and expires in 5 days / at the end of today (US Eastern). The job runs at noon Eastern, and
+ *    /api/cron/welcome-expiry takes the rest back just after midnight.
  * Each email is claimed in lifecycle_emails before sending, so a rerun never sends twice.
- * Accounts that unsubscribed get neither reminders nor review requests.
+ * Accounts that unsubscribed get neither reminders nor review requests; account notices still go.
  */
 
 const DAY_MS = 86_400_000;
 const MAX_PER_KIND = 200;
 const NOT_SOLD = ["canceled", "refunded", "failed"];
 
-type Kind = "unfinished_book" | "review_request" | "referral_credit";
+type Kind = "unfinished_book" | "review_request" | "referral_credit" | "welcome_expiry_soon" | "welcome_expiry_today";
 type Summary = Record<Kind, { sent: number; skipped: number; failed: number }>;
 
 function db() {
@@ -189,11 +193,55 @@ async function referralCredits(summary: Summary, emails: Map<string, string | nu
   }
 }
 
+const inDays = (days: number) => new Date(Date.now() + days * DAY_MS).toISOString();
+
+/** Warns accounts whose sign-up gift expires in the window and still covers at least one page. */
+async function welcomeExpiry(kind: "welcome_expiry_soon" | "welcome_expiry_today", summary: Summary, emails: Map<string, string | null>) {
+  const today = kind === "welcome_expiry_today";
+  const { data: rows, error } = await db().rpc("welcome_credits_expiring", {
+    p_from: today ? new Date().toISOString() : inDays(4),
+    p_to: today ? inDays(1) : inDays(5),
+  });
+  if (error) throw new Error(error.message);
+  const list = ((rows ?? []) as { user_id: string; unused_cents: number; expires_at: string }[]).slice(0, MAX_PER_KIND);
+  if (list.length === 0) return;
+  const price = await chargeableCents("ai.sheet_generation");
+  if (price.error || !price.data) throw new Error(price.error?.message ?? "Sheet price unavailable");
+  for (const r of list) {
+    const pages = Math.floor(r.unused_cents / price.data);
+    if (pages < 1) {
+      summary[kind].skipped++;
+      continue;
+    }
+    const to = await emailOf(r.user_id, emails);
+    if (!to) {
+      summary[kind].skipped++;
+      continue;
+    }
+    const result = await claimAndSend(
+      kind,
+      r.user_id,
+      r.user_id,
+      welcomeExpiryEmail({
+        to,
+        pages,
+        unusedCents: r.unused_cents,
+        expiresAt: r.expires_at,
+        today,
+        url: `${clientOrigin()}/studio?utm_source=lifecycle&utm_medium=email&utm_campaign=${kind}`,
+      }),
+    );
+    summary[kind][result]++;
+  }
+}
+
 export async function runLifecycleEmails(): Promise<Summary> {
   const summary: Summary = {
     unfinished_book: { sent: 0, skipped: 0, failed: 0 },
     review_request: { sent: 0, skipped: 0, failed: 0 },
     referral_credit: { sent: 0, skipped: 0, failed: 0 },
+    welcome_expiry_soon: { sent: 0, skipped: 0, failed: 0 },
+    welcome_expiry_today: { sent: 0, skipped: 0, failed: 0 },
   };
   if (process.env.NODE_ENV === "production" && !emailConfigured()) {
     log("warn", "lifecycle emails skipped: email not configured");
@@ -208,6 +256,8 @@ export async function runLifecycleEmails(): Promise<Summary> {
     ["unfinished_book", unfinishedBooks],
     ["review_request", reviewRequests],
     ["referral_credit", referralCredits],
+    ["welcome_expiry_soon", (s: Summary, e: Map<string, string | null>) => welcomeExpiry("welcome_expiry_soon", s, e)],
+    ["welcome_expiry_today", (s: Summary, e: Map<string, string | null>) => welcomeExpiry("welcome_expiry_today", s, e)],
   ] as const) {
     try {
       await job(summary, emails);

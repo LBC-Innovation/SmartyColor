@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { ArrowDownLeft, ArrowUpRight, ImageOff, KeyRound, Loader2, UserPen, UserRound } from "lucide-react";
+import { ArrowDownLeft, ArrowUpRight, Gift, ImageOff, KeyRound, Loader2, UserPen, UserRound } from "lucide-react";
 import { V2StudioFrame } from "@/components/v2/V2Chrome";
 import { useV2Toast } from "@/components/v2/V2Toast";
 import { V2ReferralPanel } from "@/components/v2/account/V2ReferralPanel";
@@ -16,7 +16,11 @@ import { ChangePasswordModal, EditProfileModal } from "@/components/v2/auth/V2Us
 import { V2UserAvatar } from "@/components/v2/ui/V2UserAvatar";
 import { useAuth } from "@/context/AuthContext";
 import * as api from "@/lib/api/client";
+import { WELCOME_GIFT } from "@/content/marketing";
+import type { User } from "@/lib/api/types";
 import { formatCredits } from "@/lib/credits/money";
+import { welcomeGiftLastDay } from "@/lib/credits/welcomeGift";
+import { fillCopy } from "@/lib/marketing/copy";
 import type { CreditLedgerEntry } from "@/lib/credits/types";
 import { cn } from "@/lib/cn";
 
@@ -25,6 +29,7 @@ const CONTENT = "mx-auto w-full max-w-4xl px-5 py-6 sm:px-8 sm:py-8";
 /** Human label for a ledger reason code. */
 function describeReason(reason: string, note: string | null): string {
   const key = reason.toLowerCase();
+  if (key === "welcome_credit_expired") return "Unused sign-up gift expired";
   if (key.includes("topup") || key.includes("top_up") || key.includes("stripe") || key.includes("purchase")) return "Added to wallet";
   if (key.includes("order")) return "Book order";
   if (key.includes("refund")) return "Refund";
@@ -32,6 +37,33 @@ function describeReason(reason: string, note: string | null): string {
   if (key.includes("admin") || key.includes("grant") || key.includes("promo")) return "Promo gift";
   const humanized = reason.replace(/[_-]+/g, " ").trim();
   return note?.trim() || (humanized ? humanized[0].toUpperCase() + humanized.slice(1) : "Adjustment");
+}
+
+/**
+ * The sign-up gift on the wallet card while some is left: how much, and the last day it can be used.
+ * Always shown (no close button) so the date is never a surprise.
+ */
+function WelcomeGiftBlock({ gift, balanceCents }: { gift: User["welcomeGift"]; balanceCents: number }) {
+  if (!gift) return null;
+  // The gift is spent first, so spending since this was loaded comes off it.
+  const left = Math.min(gift.unusedCents, balanceCents);
+  if (left <= 0) return null;
+  const date = welcomeGiftLastDay(gift.expiresAt);
+  const pages = gift.pages != null && gift.unusedCents === left ? gift.pages : null;
+  const amount = fillCopy(WELCOME_GIFT.walletLeft, {
+    left: formatCredits(left),
+    freePages: pages ? `${pages} free ${pages === 1 ? "page" : "pages"}` : null,
+  });
+  return (
+    <div className="mt-4 rounded-xl border border-v2-primary/25 bg-v2-primary/5 p-3.5">
+      <p className="flex items-center gap-1.5 text-sm font-semibold text-v2-ink">
+        <Gift className="h-4 w-4 shrink-0 text-v2-primary" aria-hidden />
+        {WELCOME_GIFT.walletTitle}
+      </p>
+      <p className="mt-1 text-sm font-semibold tabular-nums text-v2-ink">{amount}</p>
+      <p className="mt-1 text-xs leading-relaxed text-v2-muted">{fillCopy(WELCOME_GIFT.walletBody, { date })}</p>
+    </div>
+  );
 }
 
 export function V2AccountStudio({ oauthProviders }: { oauthProviders: OAuthProvider[] }) {
@@ -140,6 +172,7 @@ export function V2AccountStudio({ oauthProviders }: { oauthProviders: OAuthProvi
                 {formatCredits(user.creditsBalanceCents)}
               </p>
               <p className="mt-1 text-xs text-v2-muted">Pays for new coloring pages and books.</p>
+              <WelcomeGiftBlock gift={user.welcomeGift} balanceCents={user.creditsBalanceCents} />
               <div className="mt-5">
                 <V2AddCreditForm returnPath="/account" compact />
               </div>

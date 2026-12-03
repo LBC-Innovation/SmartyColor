@@ -25,7 +25,8 @@ export type CopyValues = Partial<
     | "packageFrom"
     | "photosRange"
     | "editsEach"
-    | "touchUps",
+    | "touchUps"
+    | "left",
     string | null
   >
 >;
