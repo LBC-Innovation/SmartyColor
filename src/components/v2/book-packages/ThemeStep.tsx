@@ -10,6 +10,7 @@ import { DESIGN_THEMES } from "@/content/marketing";
 import { SEEK_STUDIO, SEEK_WIZARD, seekDifficultyLabel } from "@/content/seekAndFind";
 import { isError } from "@/lib/api/client";
 import { updateProject } from "@/lib/library/client";
+import type { SeekAlbumState } from "@/lib/seek/types";
 import { cn } from "@/lib/cn";
 import { track } from "@/lib/track";
 
@@ -25,6 +26,8 @@ export function ThemeStep({
   initialSeek = null,
   seekLocked = false,
   flow = "package",
+  onSeekSaved,
+  onThemeSaved,
   onDone,
 }: {
   albumId: string;
@@ -35,6 +38,13 @@ export function ThemeStep({
   seekLocked?: boolean;
   /** "pages" is "Print as you go": no Pay step in the progress. */
   flow?: "package" | "pages";
+  /**
+   * The game was saved. The studio keeps its own copy of the album, so it has to hear about this:
+   * otherwise checkout believes the album has no Seek & Find pages until something reloads it.
+   */
+  onSeekSaved?: (seek: SeekAlbumState) => void;
+  /** The theme was saved (same reason as `onSeekSaved`). */
+  onThemeSaved?: (theme: string | null) => void;
   /** Leave the wizard for the album. `saved` is true when a theme was stored. */
   onDone: (saved: boolean) => void;
 }) {
@@ -76,6 +86,7 @@ export function ThemeStep({
         return;
       }
       track("seek_selected", { difficulty: seek ?? "none", where: "wizard" });
+      onSeekSaved?.(res.data.seek ?? { difficulty: seek, title: null, locked: false });
     }
     if (choice === "none" || !hasText) {
       track("theme_skipped", { where: "wizard" });
@@ -83,7 +94,10 @@ export function ThemeStep({
       return;
     }
     const result = await editor.save(editor.text);
-    if (result.ok) onDone(true);
+    if (result.ok) {
+      onThemeSaved?.(result.theme ?? null);
+      onDone(true);
+    }
   }
 
   const options: { id: Choice; title: string; sub: string; Icon: typeof Palette }[] = [

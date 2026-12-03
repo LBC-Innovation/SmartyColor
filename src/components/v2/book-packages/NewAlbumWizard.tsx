@@ -405,6 +405,8 @@ export function NewAlbumWizard() {
         initialSeek={themeAlbum.seek}
         seekLocked={themeAlbum.seekLocked}
         flow={flow}
+        onSeekSaved={(seek) => studio.setProjectSeek(themeAlbum.id, seek)}
+        onThemeSaved={(theme) => studio.setProjectDesignTheme(themeAlbum.id, theme)}
         onDone={(saved) => {
           markThemeDecided(themeAlbum.id);
           if (saved) toast.success({ message: DESIGN_THEMES.saved });

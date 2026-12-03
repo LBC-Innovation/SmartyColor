@@ -24,6 +24,7 @@ import {
 } from "@/server/seekFrontPageService";
 import { chargeableCents } from "@/server/pricingService";
 import { getObjectBytes, putObject, removeObjects } from "@/server/storage/libraryFiles";
+import { seekMismatchLogLine } from "@/lib/seek/orderRejection";
 
 /** Digital books are always US Letter portrait, like the book-order preview. */
 const BOOK_PREFS: PrintPrefs = { ...defaultPrintPrefs, paper: "letter", orientation: "portrait" };
@@ -120,6 +121,17 @@ export async function buildPdf(
       plan = planned.data!;
     }
     if (plan.frontPageCount !== seekPageCount) {
+      console.warn(
+        seekMismatchLogLine({
+          where: "buildBookPdf",
+          userId,
+          orderId: null,
+          sentPages: seekPageCount,
+          serverPages: plan.frontPageCount,
+          difficulty: plan.difficulty,
+          itemCount: plan.items.length,
+        }),
+      );
       return {
         data: null,
         error: {
