@@ -75,6 +75,8 @@ export function CustomerOrdersTab({ user }: { user: AdminUser }) {
 
   return (
     <div className="space-y-6">
+      <NetProfit money={list.money} user={user} prepaidBooks={list.prepaidBooks} />
+
       <MoneySummary money={list.money} user={user} />
 
       <PrepaidSection books={list.prepaidBooks} />
@@ -112,6 +114,54 @@ function Tile({ label, value, note, tone }: { label: string; value: string; note
       </p>
       {note ? <p className="text-xs text-v2-muted">{note}</p> : null}
     </div>
+  );
+}
+
+/**
+ * What this customer has made us, after costs. Revenue is what they spent less the free credit we
+ * gave them (counted as spent first, so it's never revenue). Costs are the printer, every AI call
+ * and keeping their images. Card fees aren't recorded, so they aren't taken off.
+ */
+function NetProfit({ money: m, user, prepaidBooks }: { money: AdminCustomerPurchases["money"]; user: AdminUser; prepaidBooks: AdminPrepaidBook[] }) {
+  const cost = user.lifetimeCost;
+  const spent = m.pageFeesCents + m.packagesCents + m.bookOrdersCents;
+  const freeUsed = Math.min(Math.max(0, m.grantedCents), Math.max(0, spent));
+  const revenue = spent - freeUsed;
+  const aiCents = cost ? cost.aiUsd * 100 : null;
+  const storageCents = cost ? cost.storageUsd * 100 : null;
+  const net = aiCents == null || storageCents == null ? null : revenue - m.luluCostCents - aiCents - storageCents;
+  // Packages paid for but not ordered: their printing isn't a cost yet.
+  const unprinted = prepaidBooks.filter((p) => p.status === "active" && !p.refundedAt && !p.bookOrderId).reduce((t, p) => t + (p.priceCents ?? 0), 0);
+
+  return (
+    <section aria-labelledby="customer-net" className="rounded-xl border border-gray-200 p-4">
+      <div className="flex items-start justify-between gap-4">
+        <div>
+          <h3 id="customer-net" className="text-sm font-semibold text-v2-ink">
+            Net profit from this customer
+          </h3>
+          <p className="text-xs text-v2-muted">Revenue less printer, AI and storage costs. Card fees aren&apos;t included.</p>
+        </div>
+        <p className={cn("text-2xl font-bold tabular-nums", net == null ? "text-v2-muted" : net < 0 ? "text-red-700" : "text-emerald-700")}>
+          {net == null ? "—" : money(net)}
+        </p>
+      </div>
+      <DefinitionList
+        className="mt-2"
+        items={[
+          { label: "Revenue", note: "What they spent, less free credit we gave", value: money(revenue) },
+          ...(freeUsed ? [{ label: <span className="pl-3 text-v2-muted">Free credit used</span>, value: <span className="font-normal">−{money(freeUsed)}</span> }] : []),
+          { label: "Printer (Lulu)", note: "Paid orders, including the tax Lulu charges", value: `−${money(m.luluCostCents)}` },
+          { label: "AI", note: "Every AI call this account made", value: aiCents == null ? "Not available" : `−${usdExact(aiCents / 100)}` },
+          { label: "Image storage", note: "Their saved images so far", value: storageCents == null ? "Not available" : `−${usdExact(storageCents / 100)}` },
+        ]}
+      />
+      {unprinted > 0 ? (
+        <p className="mt-2 text-xs text-amber-800">
+          Includes {money(unprinted)} of book packages not ordered yet. Their printing isn&apos;t a cost until the book is ordered, so profit will drop when it is.
+        </p>
+      ) : null}
+    </section>
   );
 }
 

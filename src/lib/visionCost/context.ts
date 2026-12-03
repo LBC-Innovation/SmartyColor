@@ -62,7 +62,18 @@ export function withVisionFeature<T>(
   return storage.run({ userId: null, ...current, feature, projectId }, fn);
 }
 
-export function currentVisionFeature(): { feature: string; projectId: string | null } | null {
+/**
+ * Runs fn with every AI call inside it tagged with the album it's for (no feature), keeping the
+ * current user, guest and feature. This is how a book's AI cost is measured.
+ */
+export function withVisionAlbum<T>(projectId: string | null, fn: () => Promise<T>): Promise<T> {
+  const current = storage.getStore();
+  return storage.run({ userId: null, ...current, projectId: projectId ?? current?.projectId ?? null }, fn);
+}
+
+/** The feature and album tags for the current call; null when there are neither. */
+export function currentVisionFeature(): { feature: string | null; projectId: string | null } | null {
   const store = storage.getStore();
-  return store?.feature ? { feature: store.feature, projectId: store.projectId ?? null } : null;
+  if (!store?.feature && !store?.projectId) return null;
+  return { feature: store.feature ?? null, projectId: store.projectId ?? null };
 }
