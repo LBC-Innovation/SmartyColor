@@ -20,10 +20,27 @@ export type LuluPrintJob = {
   external_id?: string;
   status?: LuluPrintJobStatus;
   line_items?: Array<{
+    id?: number;
+    title?: string;
+    quantity?: number;
     status?: LuluPrintJobStatus;
     tracking_id?: string;
     tracking_urls?: string[];
+    carrier_name?: string;
   }>;
+  /** The shipping speed Lulu has on the job (e.g. "MAIL"). */
+  shipping_level?: string;
+  date_created?: string;
+  date_modified?: string;
+  /** What Lulu bills us, as decimal strings in `currency`. Absent until the job is costed. */
+  costs?: {
+    currency?: string;
+    line_item_costs?: Array<{ total_cost_excl_tax?: string | null; total_tax?: string | null }> | null;
+    shipping_cost?: { total_cost_excl_tax?: string | null; total_tax?: string | null } | null;
+    fulfillment_cost?: { total_cost_excl_tax?: string | null; total_tax?: string | null } | null;
+    total_tax?: string | null;
+    total_cost_incl_tax?: string | null;
+  } | null;
   /** Lulu's own answer to "can this still be canceled?" (false once production starts). */
   is_cancellable?: boolean;
   /** Minutes between payment and production. */
