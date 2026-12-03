@@ -5,7 +5,7 @@ import type { OAuthProvider } from "@/lib/auth/oauthProviders";
 import type { BookBindingId } from "@/lib/print/bookBindings";
 import type { BookCoverDesign } from "@/lib/print/bookCover";
 import type { SignedUpload } from "@/lib/library/types";
-import type { AdminUserOrderSummary } from "@/lib/orders/adminTypes";
+import type { AdminCustomerPurchases, AdminOrderDetail, AdminUserOrderSummary } from "@/lib/orders/adminTypes";
 import type { AddressSuggestion, BookOrderDetail, BookOrderSummary, DigitalBookPage, ShippingAddress } from "@/lib/orders/types";
 import type {
   CreditLedgerEntry,
@@ -851,6 +851,16 @@ export function adminListUserOrders(
 ): Promise<ApiResult<AdminUserOrderSummary[]>> {
   const qs = includeHidden ? "?includeHidden=1" : "";
   return request<AdminUserOrderSummary[]>(`/admin/users/${userId}/orders${qs}`);
+}
+
+/** Orders tab: the customer's orders, unused prepaid books and where their money went. */
+export function adminCustomerPurchases(userId: string): Promise<ApiResult<AdminCustomerPurchases>> {
+  return request<AdminCustomerPurchases>(`/admin/users/${userId}/purchases`);
+}
+
+/** One order in full; `live` also asks the printer now. */
+export function adminCustomerOrderDetail(userId: string, orderId: string, live = false): Promise<ApiResult<AdminOrderDetail>> {
+  return request<AdminOrderDetail>(`/admin/users/${userId}/purchases/${orderId}${live ? "?live=1" : ""}`);
 }
 
 export type CancelOrderData = { status: string; refundedCents: number };

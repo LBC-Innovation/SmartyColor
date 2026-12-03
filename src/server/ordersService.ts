@@ -39,6 +39,7 @@ import {
   deliveryUpdatesFromPrintJob,
   extractTrackingFromPrintJob,
   fetchLuluPrintJob,
+  type LuluPrintJob,
 } from "@/server/lulu/printJobs";
 import { estimateLuluDelivery } from "@/server/lulu/shippingOptions";
 import type { ShippingLevel } from "@/lib/orders/shippingLevels";
@@ -1346,6 +1347,8 @@ export async function getOrderForUser(
 export async function syncOrderFromLulu(
   orderId: string,
   userId?: string,
+  /** A print job just fetched for this order, so the sync doesn't ask Lulu a second time. */
+  prefetched?: LuluPrintJob,
 ): Promise<ApiResult<{ status: BookOrderStatus }>> {
   if (!luluConfigured()) {
     return { data: null, error: { message: "Lulu API is not configured" } };
@@ -1368,7 +1371,7 @@ export async function syncOrderFromLulu(
   }
 
   try {
-    const job = await fetchLuluPrintJob(order.lulu_print_job_id);
+    const job = prefetched ?? (await fetchLuluPrintJob(order.lulu_print_job_id));
     const luluStatus = job.status?.name ?? null;
     const mapped = bookStatusFromLulu(luluStatus);
     const tracking = extractTrackingFromPrintJob(job);
@@ -1449,7 +1452,7 @@ export async function recordOrderPlacedEvent(orderId: string): Promise<void> {
   });
 }
 
-type AdminOrderRow = OrderRow & {
+export type AdminOrderRow = OrderRow & {
   subtotal_cents?: number | null;
   shipping_cents?: number | null;
   tax_cents?: number | null;
@@ -1459,7 +1462,7 @@ type AdminOrderRow = OrderRow & {
   lulu_print_job_id: number | null;
 };
 
-function mapAdminOrder(row: AdminOrderRow): AdminUserOrderSummary {
+export function mapAdminOrder(row: AdminOrderRow): AdminUserOrderSummary {
   return {
     id: row.id,
     userId: row.user_id,

@@ -19,13 +19,14 @@ import { CustomerPaymentsTab } from "@/components/v2/admin/customers/CustomerPay
 import { CustomerAccountTab } from "@/components/v2/admin/customers/CustomerAccountTab";
 import { CustomerHistoryTab } from "@/components/v2/admin/customers/CustomerHistoryTab";
 import { CustomerAlbumsTab } from "@/components/v2/admin/customers/CustomerAlbumsTab";
+import { CustomerOrdersTab } from "@/components/v2/admin/customers/CustomerOrdersTab";
 import { customerName, customerStatus, useActions } from "@/components/v2/admin/customers/shared";
 import { SavedNote } from "@/components/v2/admin/customers/SavedNote";
 import { countryName, flag, ipLabel, MapPoint, placeLabel } from "@/components/v2/admin/location";
 import { CHANNEL_LABELS, type Channel } from "@/lib/marketing/channel";
 import { cn } from "@/lib/cn";
 
-type TabId = "overview" | "history" | "albums" | "wallet" | "access" | "account";
+type TabId = "overview" | "history" | "albums" | "orders" | "wallet" | "access" | "account";
 
 export function CustomerDrawer({
   user,
@@ -47,6 +48,7 @@ export function CustomerDrawer({
     { id: "overview", label: "Overview" },
     { id: "history", label: "History" },
     { id: "albums", label: "Albums" },
+    ...(can("usermanage:manageorders") ? [{ id: "orders" as const, label: "Orders" }] : []),
     ...(can("usermanage:adjustcredits") || can("usermanage:refundpayments") ? [{ id: "wallet" as const, label: "Payments" }] : []),
     { id: "access", label: "Access" },
     { id: "account", label: "Account" },
@@ -98,6 +100,7 @@ export function CustomerDrawer({
           {tab === "overview" ? <OverviewTab user={user} canManageOrders={can("usermanage:manageorders")} /> : null}
           {tab === "history" ? <CustomerHistoryTab user={user} /> : null}
           {tab === "albums" ? <CustomerAlbumsTab user={user} /> : null}
+          {tab === "orders" ? <CustomerOrdersTab user={user} /> : null}
           {tab === "wallet" ? <CustomerPaymentsTab user={user} onBalance={(cents) => patch({ creditsBalanceCents: cents })} /> : null}
           {tab === "access" ? <AccessTab user={user} canEdit={can("usermanage:editpermissions")} patch={patch} /> : null}
           {tab === "account" ? <CustomerAccountTab user={user} patch={patch} onDelete={onDelete} /> : null}
