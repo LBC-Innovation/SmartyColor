@@ -2,7 +2,7 @@ import "server-only";
 import { randomBytes } from "node:crypto";
 import sharp from "sharp";
 import type { OAuthProvider } from "@/lib/auth/oauthProviders";
-import { getSupabaseAdmin } from "@/lib/supabase/service";
+import { getSupabaseAdmin, getSupabaseAuth } from "@/lib/supabase/service";
 
 /**
  * Profile pictures, kept in the public "avatars" bucket (migration 0058) at {user_id}/{random}.webp.
@@ -109,24 +109,25 @@ function storedAvatarPath(avatarUrl: string | null | undefined, userId: string):
 /**
  * Give an account without an avatar a copy of its Google / Facebook photo. Best effort: a slow or
  * missing photo never blocks the sign-in, and an avatar the person already has is never replaced.
+ * Returns whether a photo was saved.
  */
 export async function copyProviderAvatar(input: {
   userId: string;
   provider: OAuthProvider;
   identityData: Record<string, unknown>;
   providerToken?: string | null;
-}): Promise<void> {
+}): Promise<boolean> {
   const { userId } = input;
   const db = getSupabaseAdmin();
   try {
     const { data: profile } = await db.from("profiles").select("avatar_url").eq("id", userId).maybeSingle();
     // null = never had one. Anything else, even "" (removed on purpose in Account), is left alone.
-    if (!profile || (profile as { avatar_url: string | null }).avatar_url !== null) return;
+    if (!profile || (profile as { avatar_url: string | null }).avatar_url !== null) return false;
 
     const source = await providerPhotoUrl(input);
-    if (!source) return;
+    if (!source) return false;
     const original = await downloadImage(source);
-    if (!original) return;
+    if (!original) return false;
     const webp = await sharp(original)
       .rotate()
       .resize(AVATAR_SIZE, AVATAR_SIZE, { fit: "cover" })
@@ -151,14 +152,45 @@ export async function copyProviderAvatar(input: {
     if (updateError || !updated?.length) {
       await bucket().remove([path]);
       if (updateError) throw new Error(updateError.message);
+      return false;
     }
+    return true;
   } catch (e) {
     log("warn", "Provider photo not copied", {
       userId,
       provider: input.provider,
       error: e instanceof Error ? e.message : String(e),
     });
+    return false;
   }
+}
+
+/**
+ * Account → "Use my Google photo": undo a removal and copy the provider photo again, from the
+ * identity Supabase stored at the last sign-in (no provider token here, so Facebook uses its stored
+ * link, which can have expired). Only an account without a photo is touched. If the copy fails the
+ * column is left null, so the next sign-in with that provider copies the photo instead.
+ */
+export async function restoreProviderAvatar(
+  userId: string,
+  provider: OAuthProvider,
+): Promise<{ restored: boolean; error: string | null }> {
+  const db = getSupabaseAdmin();
+  const { data: authData, error: userError } = await getSupabaseAuth().auth.admin.getUserById(userId);
+  if (userError || !authData?.user) return { restored: false, error: userError?.message ?? "User not found" };
+  const identity = authData.user.identities?.find((i) => i.provider === provider);
+  if (!identity) return { restored: false, error: "not_linked" };
+
+  // Only "" (removed) goes back to null; a photo the account already has stays.
+  const { error: resetError } = await db
+    .from("profiles")
+    .update({ avatar_url: null })
+    .eq("id", userId)
+    .eq("avatar_url", "");
+  if (resetError) return { restored: false, error: resetError.message };
+
+  const restored = await copyProviderAvatar({ userId, provider, identityData: identity.identity_data ?? {} });
+  return { restored, error: null };
 }
 
 /**

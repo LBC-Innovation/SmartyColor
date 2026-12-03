@@ -3,13 +3,13 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { ArrowDownLeft, ArrowUpRight, ImageOff, KeyRound, Loader2, UserPen } from "lucide-react";
+import { ArrowDownLeft, ArrowUpRight, ImageOff, KeyRound, Loader2, UserPen, UserRound } from "lucide-react";
 import { V2StudioFrame } from "@/components/v2/V2Chrome";
 import { useV2Toast } from "@/components/v2/V2Toast";
 import { V2ReferralPanel } from "@/components/v2/account/V2ReferralPanel";
 import { V2SavedAddressPanel } from "@/components/v2/account/V2SavedAddressPanel";
 import { V2SignInMethodsPanel } from "@/components/v2/account/V2SignInMethodsPanel";
-import type { OAuthProvider } from "@/lib/auth/oauthProviders";
+import { OAUTH_PROVIDERS, OAUTH_PROVIDER_LABEL, type OAuthProvider } from "@/lib/auth/oauthProviders";
 import { V2AddCreditForm } from "@/components/v2/credits/V2AddCreditForm";
 import { useCreditCheckoutReturn } from "@/components/v2/credits/useCreditCheckoutReturn";
 import { ChangePasswordModal, EditProfileModal } from "@/components/v2/auth/V2UserMenu";
@@ -39,6 +39,7 @@ export function V2AccountStudio({ oauthProviders }: { oauthProviders: OAuthProvi
   const router = useRouter();
   const toast = useV2Toast();
   const [removingPhoto, setRemovingPhoto] = useState(false);
+  const [restoringPhoto, setRestoringPhoto] = useState<OAuthProvider | null>(null);
 
   const [ledger, setLedger] = useState<CreditLedgerEntry[] | null>(null);
   const [ledgerError, setLedgerError] = useState<string | null>(null);
@@ -95,10 +96,33 @@ export function V2AccountStudio({ oauthProviders }: { oauthProviders: OAuthProvi
     toast.success({ title: "Photo removed", message: "Your initial shows instead." });
   }
 
+  async function restorePhoto(provider: OAuthProvider) {
+    const label = OAUTH_PROVIDER_LABEL[provider];
+    setRestoringPhoto(provider);
+    const result = await api.restoreProviderAvatar(provider);
+    if (api.isError(result)) {
+      setRestoringPhoto(null);
+      toast.error(result.error.message, "Photo not added");
+      return;
+    }
+    await refreshUser();
+    setRestoringPhoto(null);
+    if (result.data.restored) {
+      toast.success({ title: "Photo added", message: `Your ${label} photo shows now.` });
+    } else {
+      toast.info(
+        `We couldn't fetch your ${label} photo just now. It will appear the next time you sign in with ${label}.`,
+        "Almost there",
+      );
+    }
+  }
+
   const joined = new Date(user.createdAt);
   const signInMethods = user.signInMethods ?? ["email"];
   // A Google / Facebook-only account has no password to change yet.
   const passwordLabel = signInMethods.includes("email") ? "Change password" : "Set a password";
+  // Connected Google / Facebook accounts whose photo can be used when there's no photo.
+  const photoProviders = OAUTH_PROVIDERS.filter((p) => signInMethods.includes(p));
 
   return (
     <V2StudioFrame>
@@ -170,7 +194,24 @@ export function V2AccountStudio({ oauthProviders }: { oauthProviders: OAuthProvi
                       )}
                       Remove photo
                     </button>
-                  ) : null}
+                  ) : (
+                    photoProviders.map((provider) => (
+                      <button
+                        key={provider}
+                        type="button"
+                        className="v2-btn-outline text-sm"
+                        onClick={() => void restorePhoto(provider)}
+                        disabled={restoringPhoto !== null}
+                      >
+                        {restoringPhoto === provider ? (
+                          <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
+                        ) : (
+                          <UserRound className="h-4 w-4" aria-hidden />
+                        )}
+                        Use my {OAUTH_PROVIDER_LABEL[provider]} photo
+                      </button>
+                    ))
+                  )}
                 </div>
               </section>
 

@@ -350,6 +350,11 @@ export function removeAvatar(): Promise<ApiResult<{ success: boolean }>> {
   return request<{ success: boolean }>("/auth/me/avatar", { method: "DELETE" });
 }
 
+/** Account → Use my Google / Facebook photo. `restored: false` = it'll be copied at the next sign-in. */
+export function restoreProviderAvatar(provider: OAuthProvider): Promise<ApiResult<{ restored: boolean }>> {
+  return request<{ restored: boolean }>("/auth/me/avatar", { method: "POST", body: JSON.stringify({ provider }) });
+}
+
 /** Emails a reset link. The server picks where the link lands; never pass a redirect from here. */
 export async function requestPasswordReset(email: string): Promise<ApiResult<{ success: boolean }>> {
   return request<{ success: boolean }>("/auth/password-reset/request", {
