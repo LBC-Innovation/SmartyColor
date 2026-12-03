@@ -6,6 +6,7 @@ import type {
   AcquisitionReport,
   AttributionModel,
   ChannelRow,
+  HeardFromPerson,
   HeardFromRow,
   MarketingLink,
   MarketingLinkInput,
@@ -108,7 +109,7 @@ export async function getAcquisitionReport(input: { days: number | null; model: 
       profiles = await fetchAll((a, b) =>
         db()
           .from("profiles")
-          .select("id, created_at, attribution, display_name, referral_code, heard_from, heard_from_detail")
+          .select("id, created_at, attribution, display_name, referral_code, heard_from, heard_from_detail, heard_from_at")
           .order("created_at", { ascending: true })
           .range(a, b),
       );
@@ -265,6 +266,7 @@ export async function getAcquisitionReport(input: { days: number | null; model: 
     // Survey answers from accounts created in the period.
     const customers = new Set(firstOrder.keys());
     const heard = new Map<string, HeardFromRow>();
+    const heardPeople: HeardFromPerson[] = [];
     let answered = 0;
     if (tracking) {
       for (const p of profiles) {
@@ -277,6 +279,15 @@ export async function getAcquisitionReport(input: { days: number | null; model: 
         if (customers.has(p.id as string)) row.customers++;
         const detail = (p.heard_from_detail as string | null)?.trim();
         if (detail && row.details.length < 15) row.details.push(detail);
+        heardPeople.push({
+          userId: p.id as string,
+          name: ((p.display_name as string | null) ?? "").trim() || null,
+          answer,
+          detail: detail || null,
+          answeredAt: (p.heard_from_at as string | null) ?? null,
+          signedUpAt: p.created_at as string,
+          bought: customers.has(p.id as string),
+        });
       }
     }
 
@@ -347,6 +358,7 @@ export async function getAcquisitionReport(input: { days: number | null; model: 
           .sort((a, b) => b.revenueCents - a.revenueCents || b.signups - a.signups)
           .slice(0, 200),
         heardFrom: [...heard.values()].sort((a, b) => b.count - a.count),
+        heardFromPeople: heardPeople.sort((a, b) => (b.answeredAt ?? b.signedUpAt).localeCompare(a.answeredAt ?? a.signedUpAt)),
         referrers: [...referrers.values()].sort((a, b) => b.customers - a.customers || b.signups - a.signups).slice(0, 50),
         daily: days,
         tracking,

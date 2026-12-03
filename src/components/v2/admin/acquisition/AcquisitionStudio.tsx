@@ -4,12 +4,15 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { Megaphone, Trash2, UserPlus } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
 import * as api from "@/lib/api/client";
-import type { AcquisitionReport, AttributionModel, ChannelRow, HeardFromRow, ReferrerRow, SourceRow, SpendEntry } from "@/lib/marketing/acquisitionTypes";
+import type { AdminUser } from "@/lib/api/types";
+import type { AcquisitionReport, AttributionModel, ChannelRow, HeardFromPerson, HeardFromRow, ReferrerRow, SourceRow, SpendEntry } from "@/lib/marketing/acquisitionTypes";
 import { CHANNEL_LABELS, CHANNELS, type Channel } from "@/lib/marketing/channel";
 import { HEARD_FROM_LABELS } from "@/lib/marketing/heardFrom";
 import { DataTable, type Column } from "@/components/v2/admin/DataTable";
 import { CHART_COLORS, TrendChart } from "@/components/v2/admin/TrendChart";
-import { count, money, percent, shortDate, usdCost } from "@/components/v2/admin/format";
+import { count, fullDateTime, money, percent, relativeTime, shortDate, usdCost } from "@/components/v2/admin/format";
+import { CustomerDrawer } from "@/components/v2/admin/customers/CustomerDrawer";
+import { useSetUrlParams } from "@/components/v2/admin/customers/shared";
 import {
   Callout,
   EmptyState,
@@ -214,6 +217,25 @@ export function AcquisitionStudio() {
   const [report, setReport] = useState<AcquisitionReport | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  // Accounts for the customer flyout, loaded once the survey list has people in it.
+  const [users, setUsers] = useState<AdminUser[] | null>(null);
+  const [openUserId] = useUrlParam("user");
+  const setParams = useSetUrlParams();
+  const hasSurveyPeople = Boolean(report?.heardFromPeople?.length);
+
+  useEffect(() => {
+    if ((!hasSurveyPeople && !openUserId) || users) return;
+    let alive = true;
+    void api.listAdminUsers().then((r) => {
+      if (alive && !api.isError(r)) setUsers(r.data);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [hasSurveyPeople, openUserId, users]);
+
+  const usersById = useMemo(() => new Map((users ?? []).map((u) => [u.id, u])), [users]);
+  const openUser = openUserId ? (usersById.get(openUserId) ?? null) : null;
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -322,6 +344,39 @@ export function AcquisitionStudio() {
       header: "What they wrote",
       hideBelow: "md",
       cell: (r) => (r.details.length ? <span className="line-clamp-2 text-v2-muted">{r.details.join(" · ")}</span> : null),
+    },
+  ];
+
+  const personColumns: Column<HeardFromPerson>[] = [
+    {
+      key: "person",
+      header: "Person",
+      cell: (r) => {
+        const email = usersById.get(r.userId)?.email ?? null;
+        return (
+          <span className="block min-w-0">
+            <span className="block truncate font-medium text-v2-ink">{r.name ?? email ?? `Account ${r.userId.slice(0, 8)}`}</span>
+            {r.name && email ? <span className="block truncate text-xs text-v2-muted">{email}</span> : null}
+          </span>
+        );
+      },
+      sortValue: (r) => (r.name ?? usersById.get(r.userId)?.email ?? "").toLowerCase(),
+    },
+    { key: "answer", header: "Answer", cell: (r) => HEARD_FROM_LABELS[r.answer] ?? r.answer, sortValue: (r) => r.answer },
+    {
+      key: "detail",
+      header: "What they wrote",
+      hideBelow: "md",
+      cell: (r) => (r.detail ? <span className="line-clamp-2 text-v2-muted">{r.detail}</span> : null),
+    },
+    { key: "bought", header: "Bought", align: "right", cell: (r) => (r.bought ? "Yes" : "—"), sortValue: (r) => (r.bought ? 1 : 0) },
+    {
+      key: "answered",
+      header: "Answered",
+      align: "right",
+      hideBelow: "md",
+      cell: (r) => <span title={fullDateTime(r.answeredAt ?? r.signedUpAt)}>{relativeTime(r.answeredAt ?? r.signedUpAt)}</span>,
+      sortValue: (r) => r.answeredAt ?? r.signedUpAt,
     },
   ];
 
@@ -439,9 +494,42 @@ export function AcquisitionStudio() {
         </Section>
       </div>
 
+      {report.tracking ? (
+        <Section
+          id="heard-people"
+          title="Survey answers by person"
+          description="Everyone who signed up in this period and answered (or skipped) the question. Click a row to open their customer profile."
+        >
+          <DataTable
+            caption="Survey answers by person"
+            columns={personColumns}
+            rows={report.heardFromPeople ?? []}
+            rowKey={(r) => r.userId}
+            onRowClick={(r) => setParams({ user: r.userId, tab: null })}
+            selectedKey={openUserId}
+            defaultSort={{ key: "answered", dir: "desc" }}
+            empty={<EmptyState title="No answers in this period" />}
+          />
+        </Section>
+      ) : null}
+
       <Section id="spend" title="Ad spend" description="Enter what each channel cost per month (from the ad platform's billing). Add a source or campaign to compare campaigns.">
         <SpendEditor canEdit={canEdit} onChanged={() => void load()} />
       </Section>
+
+      {openUser ? (
+        <CustomerDrawer
+          key={openUser.id}
+          user={openUser}
+          onClose={() => setParams({ user: null, tab: null })}
+          onUpdate={(updated) => setUsers((prev) => prev?.map((u) => (u.id === updated.id ? updated : u)) ?? prev)}
+          onDelete={(id) => {
+            setParams({ user: null, tab: null });
+            setUsers((prev) => prev?.filter((u) => u.id !== id) ?? prev);
+            void load();
+          }}
+        />
+      ) : null}
     </div>
   );
 }
