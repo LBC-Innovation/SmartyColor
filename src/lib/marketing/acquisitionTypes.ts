@@ -31,6 +31,17 @@ export type SourceRow = {
 
 export type HeardFromRow = { answer: string; count: number; customers: number; details: string[] };
 
+/** One account's survey answer, newest first. */
+export type HeardFromPerson = {
+  userId: string;
+  name: string | null;
+  answer: string;
+  detail: string | null;
+  answeredAt: string | null;
+  signedUpAt: string;
+  bought: boolean;
+};
+
 export type ReferrerRow = {
   userId: string;
   label: string;
@@ -60,6 +71,7 @@ export type AcquisitionReport = {
   channels: ChannelRow[];
   sources: SourceRow[];
   heardFrom: HeardFromRow[];
+  heardFromPeople: HeardFromPerson[];
   referrers: ReferrerRow[];
   daily: AcquisitionDay[];
   /** False until migration 0036 is applied (survey, spend and guest channels are then empty). */
