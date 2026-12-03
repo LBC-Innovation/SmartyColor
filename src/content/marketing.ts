@@ -778,7 +778,7 @@ export const HOLIDAY_CHECKOUT_NOTE = "Delivery dates for your address are shown 
 
 /**
  * Christmas 2026 shipping notices (see src/lib/marketing/christmas.ts): a slim banner on the home
- * page, gift page and gallery, and a warning on the order's price card when the chosen speed's latest
+ * page, gift page and every app page (admin included), and a warning on the order's price card when the chosen speed's latest
  * delivery date is Dec 24 or later. Both stop on Dec 25; remove them after that.
  */
 export const CHRISTMAS_SHIPPING = {
