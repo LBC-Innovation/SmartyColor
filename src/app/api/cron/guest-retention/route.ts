@@ -13,7 +13,7 @@ function authorized(request: Request): boolean {
 /**
  * Vercel Cron: clears guest IP addresses and locations from AI cost records older than 12 months,
  * as promised on /terms. The cost, time and action of each call stay. Also deletes signed-in
- * customers' page views older than 12 months.
+ * customers' page views and all site visits older than 12 months.
  */
 export async function GET(request: Request) {
   if (!authorized(request)) return jsonError("Unauthorized", 401);
@@ -29,6 +29,12 @@ export async function GET(request: Request) {
     return jsonError(views.error.message, 500);
   }
   const pageViewsDeleted = Number(views.data ?? 0);
-  console.log(JSON.stringify({ level: "info", message: "guest retention ran", scrubbed, pageViewsDeleted }));
-  return Response.json({ data: { scrubbed, pageViewsDeleted }, error: null });
+  const visits = await getSupabaseAdmin().rpc("delete_old_site_visits");
+  if (visits.error) {
+    console.error(JSON.stringify({ level: "error", message: "site visit retention failed", error: visits.error.message }));
+    return jsonError(visits.error.message, 500);
+  }
+  const siteVisitsDeleted = Number(visits.data ?? 0);
+  console.log(JSON.stringify({ level: "info", message: "guest retention ran", scrubbed, pageViewsDeleted, siteVisitsDeleted }));
+  return Response.json({ data: { scrubbed, pageViewsDeleted, siteVisitsDeleted }, error: null });
 }

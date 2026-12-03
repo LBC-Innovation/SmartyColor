@@ -8,6 +8,7 @@ import { PRODUCT_FEATURES, storedFeatureAccess, type FeatureAccess } from "@/lib
 import { clientOrigin } from "@/lib/auth/clientOrigin";
 import { getSupabaseAdmin, getSupabaseAuth } from "@/lib/supabase/service";
 import { loadUserMoneyTotals } from "@/server/adminPaymentsService";
+import { loadUserLocations } from "@/server/siteVisitsService";
 
 function log(level: string, message: string, ctx: Record<string, unknown> = {}) {
   console.log(JSON.stringify({ level, message, ...ctx }));
@@ -99,7 +100,7 @@ export async function listAdminUsers(): Promise<ApiResult<AdminUser[]>> {
   }
 
   const db = getSupabaseAdmin();
-  const [{ data: profiles }, { data: orders }, { data: activity }, costs, money] = await Promise.all([
+  const [{ data: profiles }, { data: orders }, { data: activity }, costs, money, locations] = await Promise.all([
     db.from("profiles").select("id, display_name, avatar_url, status, credits_balance"),
     db
       .from("book_orders")
@@ -111,6 +112,7 @@ export async function listAdminUsers(): Promise<ApiResult<AdminUser[]>> {
     db.from("account_activity").select("user_id, occurred_at").order("occurred_at", { ascending: false }).limit(5000),
     loadCustomerCosts(),
     loadUserMoneyTotals(),
+    loadUserLocations(),
   ]);
   const profileMap = new Map((profiles ?? []).map((p) => [p.id as string, p]));
 
@@ -159,6 +161,7 @@ export async function listAdminUsers(): Promise<ApiResult<AdminUser[]>> {
       cardPaidCents: money ? (money.get(u.id)?.cardNetCents ?? 0) : null,
       lastActiveAt,
       lifetimeCost: costs ? (costs.byUser.get(u.id) ?? noCost(costs.rate)) : null,
+      location: locations ? (locations.get(u.id) ?? null) : undefined,
     };
   });
 

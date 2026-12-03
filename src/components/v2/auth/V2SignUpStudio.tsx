@@ -14,7 +14,7 @@ import { V2PasswordField } from "@/components/v2/auth/V2PasswordField";
 import { ACCOUNT_CREDIT_LINE, SIGN_UP } from "@/content/marketing";
 import { friendlySignUpError, type FriendlySignUpError } from "@/lib/auth/friendlyAuthError";
 import { safeNextPath } from "@/lib/auth/nextPath";
-import { visibleOAuthProviders, type OAuthProvider } from "@/lib/auth/oauthProviders";
+import type { OAuthProvider } from "@/lib/auth/oauthProviders";
 import { V2OAuthButtons } from "@/components/v2/auth/V2OAuthButtons";
 import { firstAlbumDestination } from "@/lib/v2/firstAlbum";
 import { fillCopy, formatFreeSheets } from "@/lib/marketing/copy";
@@ -151,7 +151,7 @@ export function V2SignUpStudio({
           </p>
         ) : null}
 
-        <V2OAuthButtons providers={visibleOAuthProviders(oauthProviders, searchParams)} next={invite || next ? destination : null} />
+        <V2OAuthButtons providers={oauthProviders} next={invite || next ? destination : null} />
 
         <div className="mt-6 space-y-4">
           <div>

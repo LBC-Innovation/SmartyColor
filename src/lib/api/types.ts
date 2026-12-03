@@ -1,3 +1,4 @@
+import type { UserLocation } from "@/lib/guests/types";
 import { ALL_PERMISSIONS } from "@/lib/auth/permissionMeta";
 import type { FeatureAccess } from "@/lib/auth/features";
 
@@ -52,6 +53,11 @@ export interface AdminUser {
   lastActiveAt?: string | null;
   /** What serving this account has cost so far. Null when the numbers couldn't be loaded. */
   lifetimeCost?: CustomerCost | null;
+  /**
+   * First and last known address and location, from site visits (migration 0059). Null when the
+   * account has no recorded visit yet; undefined when the numbers couldn't be loaded.
+   */
+  location?: UserLocation | null;
 }
 
 /** AI calls and image storage for one account, in USD (AI amounts are often fractions of a cent). */

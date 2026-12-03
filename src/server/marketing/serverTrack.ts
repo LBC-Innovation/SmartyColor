@@ -12,7 +12,8 @@ import { getSupabaseAdmin } from "@/lib/supabase/service";
  * cookies and click ids; GA4 gets only its client id.
  */
 
-const META_API_VERSION = "v21.0";
+// Graph API versions expire about two years after release (v21.0 ends 2027-01-21).
+const META_API_VERSION = "v25.0";
 
 function log(level: string, message: string, ctx: Record<string, unknown> = {}) {
   console.log(JSON.stringify({ level, message, ...ctx }));

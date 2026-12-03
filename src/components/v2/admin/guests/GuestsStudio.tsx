@@ -1,7 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { ExternalLink, Globe, Loader2, UserRound } from "lucide-react";
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import { Globe, Loader2, UserRound } from "lucide-react";
 import * as api from "@/lib/api/client";
 import type { GuestCall, GuestCostsReport, GuestIpRow } from "@/lib/guests/types";
 import { DataTable, type Column } from "@/components/v2/admin/DataTable";
@@ -20,65 +20,41 @@ import {
   RefreshButton,
   SearchInput,
   Section,
+  TabPanel,
+  Tabs,
 } from "@/components/v2/admin/ui";
+import { VisitorsView } from "@/components/v2/admin/guests/VisitorsView";
 import { useUrlParam } from "@/components/v2/admin/useUrlParam";
-
-// --- Location formatting ------------------------------------------------------------------------
-
-let countryNames: Intl.DisplayNames | null = null;
-function countryName(code: string | null): string | null {
-  if (!code) return null;
-  try {
-    countryNames ??= new Intl.DisplayNames(["en"], { type: "region" });
-    return countryNames.of(code.toUpperCase()) ?? code;
-  } catch {
-    return code;
-  }
-}
-
-/** 🇺🇸 from "US"; empty for anything that isn't two letters. */
-function flag(code: string | null): string {
-  if (!code || !/^[a-z]{2}$/i.test(code)) return "";
-  return String.fromCodePoint(...[...code.toUpperCase()].map((c) => 0x1f1e6 + c.charCodeAt(0) - 65));
-}
-
-/** "San Jose, CA, United States": most specific first. */
-function placeLabel(row: { city: string | null; region: string | null; country: string | null }): string | null {
-  const parts = [row.city, row.region, countryName(row.country)].filter(Boolean);
-  return parts.length ? parts.join(", ") : null;
-}
-
-/** IPv6 addresses are grouped by their /64, stored as "v6/2001:db8:1:2". */
-function ipLabel(ip: string): string {
-  return ip.startsWith("v6/") ? `${ip.slice(3)}::/64` : ip;
-}
-
-function Place({ row }: { row: { city: string | null; region: string | null; country: string | null } }) {
-  const label = placeLabel(row);
-  if (!label) return <span className="text-v2-muted">Unknown</span>;
-  return (
-    <span className="flex min-w-0 items-center gap-1.5">
-      {row.country ? (
-        <span aria-hidden className="shrink-0">
-          {flag(row.country)}
-        </span>
-      ) : null}
-      <span className="truncate">{label}</span>
-    </span>
-  );
-}
-
-function When({ iso }: { iso: string }) {
-  return (
-    <time dateTime={iso} title={fullDateTime(iso)} className="whitespace-nowrap">
-      {relativeTime(iso)}
-    </time>
-  );
-}
+import { countryName, flag, ipLabel, MapPoint, Place, placeLabel, When } from "@/components/v2/admin/location";
 
 // --- Page ---------------------------------------------------------------------------------------
 
+type View = "visitors" | "cost";
+
+/** Guests: who visits (site visits, guests and accounts) and what guests' AI use costs. */
 export function GuestsStudio() {
+  const [viewParam, setViewParam] = useUrlParam("view");
+  const view: View = viewParam === "cost" ? "cost" : "visitors";
+  const tabs = (
+    <Tabs
+      idPrefix="guests"
+      ariaLabel="Guest reports"
+      tabs={[
+        { id: "visitors", label: "Visitors" },
+        { id: "cost", label: "AI cost" },
+      ]}
+      value={view}
+      onChange={(id) => setViewParam(id === "visitors" ? null : id)}
+    />
+  );
+  return (
+    <TabPanel idPrefix="guests" id={view}>
+      {view === "visitors" ? <VisitorsView tabs={tabs} /> : <GuestCostsView tabs={tabs} />}
+    </TabPanel>
+  );
+}
+
+function GuestCostsView({ tabs }: { tabs: ReactNode }) {
   const [report, setReport] = useState<GuestCostsReport | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -120,30 +96,33 @@ export function GuestsStudio() {
   const selected = openIp ? (report?.byIp.find((r) => r.ip === openIp) ?? null) : null;
 
   const header = (
-    <PageHeader
-      title="Guests"
-      description="What people without an account cost in AI, by address and rough location. Guests keep their photos in their own browser, so they cost no storage."
-      actions={
-        <>
-          {report?.byIp.length ? <SearchInput value={query} onChange={setQuery} placeholder="Address or place…" label="Search guests" /> : null}
-          <RefreshButton
-            onClick={() => {
-              setLoading(true);
-              void load();
-            }}
-            loading={loading}
-          />
-        </>
-      }
-    />
+    <>
+      <PageHeader
+        title="Guests"
+        description="What people without an account cost in AI, by address and rough location. Guests keep their photos in their own browser, so they cost no storage."
+        actions={
+          <>
+            {report?.byIp.length ? <SearchInput value={query} onChange={setQuery} placeholder="Address or place…" label="Search guests" /> : null}
+            <RefreshButton
+              onClick={() => {
+                setLoading(true);
+                void load();
+              }}
+              loading={loading}
+            />
+          </>
+        }
+      />
+      {tabs}
+    </>
   );
 
   if (!report) {
     return (
-      <>
+      <div className="space-y-6">
         {header}
         {error ? <ErrorPanel>Couldn&apos;t load guests: {error}</ErrorPanel> : <PageLoading label="Loading guests" />}
-      </>
+      </div>
     );
   }
 
@@ -299,10 +278,6 @@ function GuestDrawer({ guest, onClose }: { guest: GuestIpRow; onClose: () => voi
     };
   }, [guest.ip]);
 
-  const hasPoint = guest.latitude != null && guest.longitude != null;
-  const mapUrl = hasPoint
-    ? `https://www.openstreetmap.org/?mlat=${guest.latitude}&mlon=${guest.longitude}#map=11/${guest.latitude}/${guest.longitude}`
-    : null;
   // Several places for one address means it moved (mobile network, VPN): show them all.
   const places = useMemo(() => {
     const seen = new Map<string, number>();
@@ -340,15 +315,7 @@ function GuestDrawer({ guest, onClose }: { guest: GuestIpRow; onClose: () => voi
             {
               label: "Approximate point",
               note: "From the address, usually right to the city, not the street",
-              value: mapUrl ? (
-                <a href={mapUrl} target="_blank" rel="noreferrer noopener" className="inline-flex items-center gap-1 text-v2-link hover:underline">
-                  {guest.latitude?.toFixed(3)}, {guest.longitude?.toFixed(3)}
-                  <ExternalLink className="h-3.5 w-3.5" aria-hidden />
-                  <span className="sr-only">(opens a map in a new tab)</span>
-                </a>
-              ) : (
-                "Unknown"
-              ),
+              value: <MapPoint latitude={guest.latitude} longitude={guest.longitude} />,
             },
           ]}
         />

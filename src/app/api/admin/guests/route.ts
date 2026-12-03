@@ -1,10 +1,14 @@
 import { jsonError, jsonResult } from "@/lib/api/respond";
 import { requireAuthRequest } from "@/lib/auth/routeHelpers";
 import { getGuestCalls, getGuestCostsReport } from "@/server/guestCostsService";
+import { getVisitorsReport } from "@/server/siteVisitsService";
 
 export const dynamic = "force-dynamic";
 
-/** What guests' AI calls cost, by address and country; ?ip=<address> lists that address's calls. */
+/**
+ * What guests' AI calls cost, by address and country; ?ip=<address> lists that address's calls;
+ * ?view=visitors lists the last 30 days of site visits by address.
+ */
 export async function GET(request: Request) {
   const auth = await requireAuthRequest(request);
   if ("error" in auth) return auth.error;
@@ -12,7 +16,12 @@ export async function GET(request: Request) {
     return jsonError("Missing required permission: costs:viewai", 403);
   }
 
-  const ip = new URL(request.url).searchParams.get("ip")?.trim();
+  const params = new URL(request.url).searchParams;
+  if (params.get("view") === "visitors") {
+    const visitors = await getVisitorsReport();
+    return jsonResult(visitors, visitors.error ? 500 : 200);
+  }
+  const ip = params.get("ip")?.trim();
   if (ip) {
     if (ip.length > 64) return jsonError("ip is too long", 400);
     const calls = await getGuestCalls(ip);
