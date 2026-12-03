@@ -12,22 +12,6 @@ export const OAUTH_PROVIDER_LABEL: Record<OAuthProvider, string> = {
   facebook: "Facebook",
 };
 
-/**
- * Providers that are switched on (so their sign-in works) but whose button only shows on a link
- * with `?{provider}=1`, e.g. /sign-in?facebook=1. Meta's App Review needs Facebook sign-in to work
- * on the live site before the Meta app is published; until then everyone else would only get
- * Meta's "app not available" error. Remove "facebook" here once Meta approves and the app is live.
- */
-export const REVIEW_ONLY_PROVIDERS: readonly OAuthProvider[] = ["facebook"];
-
-/** The providers to show as buttons: review-only ones only when the page's address asks for them. */
-export function visibleOAuthProviders(
-  providers: readonly OAuthProvider[],
-  searchParams?: { get(name: string): string | null } | null,
-): OAuthProvider[] {
-  return providers.filter((p) => !REVIEW_ONLY_PROVIDERS.includes(p) || searchParams?.get(p) === "1");
-}
-
 export function isOAuthProvider(value: unknown): value is OAuthProvider {
   return typeof value === "string" && (OAUTH_PROVIDERS as readonly string[]).includes(value);
 }
