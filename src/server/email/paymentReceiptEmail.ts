@@ -2,9 +2,8 @@ import "server-only";
 import { CONTACT_EMAIL } from "@/content/marketing";
 import type { PaymentEntry } from "@/lib/payments/types";
 import type { OutgoingEmail } from "@/server/email/resend";
-import { EMAIL_LOGO_HEIGHT, EMAIL_LOGO_PNG_BASE64, EMAIL_LOGO_WIDTH } from "@/server/email/brandLogo";
+import { ctaButtonHtml, logoRowHtml, replyNoteRowHtml, withBrand } from "@/server/email/brand";
 
-const LOGO_CID = "cm-logo";
 
 function escapeHtml(value: string): string {
   return value
@@ -116,11 +115,7 @@ export function paymentReceiptEmail(input: {
       <tr>
         <td align="center">
           <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:520px;background:#ffffff;border:1px solid #e5e7eb;border-radius:16px;">
-            <tr>
-              <td style="padding:28px 32px 0;">
-                <img src="cid:${LOGO_CID}" width="${EMAIL_LOGO_WIDTH}" height="${EMAIL_LOGO_HEIGHT}" alt="Colorful Memories" style="display:block;border:0;width:${EMAIL_LOGO_WIDTH}px;max-width:100%;height:auto;">
-              </td>
-            </tr>
+            ${logoRowHtml()}
             <tr>
               <td style="padding:24px 32px 0;">
                 <p style="margin:0 0 6px;font-size:12px;letter-spacing:0.08em;text-transform:uppercase;color:#64748b;">${title}</p>
@@ -143,12 +138,11 @@ export function paymentReceiptEmail(input: {
             </tr>
             ${refundNote ? `<tr><td style="padding:12px 32px 0;font-size:13px;line-height:1.5;color:#64748b;">${escapeHtml(refundNote)}</td></tr>` : ""}
             <tr>
-              <td style="padding:24px 32px 32px;font-size:14px;line-height:1.55;color:#475569;">
-                Questions about this ${isRefund ? "refund" : "payment"}? Just reply to this email or write to
-                <a href="mailto:${CONTACT_EMAIL}" style="color:#7446f0;">${CONTACT_EMAIL}</a>.
-                <br><a href="${escapeHtml(input.accountUrl)}" style="color:#7446f0;">See your account</a>
+              <td style="padding:24px 32px 28px;">
+                ${ctaButtonHtml(input.accountUrl, "See your account")}
               </td>
             </tr>
+            ${replyNoteRowHtml()}
           </table>
           <p style="margin:16px 0 0;font-size:12px;color:#94a3b8;">Colorful Memories · Keep this email for your records.</p>
         </td>
@@ -167,23 +161,8 @@ export function paymentReceiptEmail(input: {
     ...rows.map(([k, v]) => `${k}: ${v}`),
     ...(refundNote ? ["", refundNote] : []),
     "",
-    `Questions? Reply to this email or write to ${CONTACT_EMAIL}.`,
-    `Your account: ${input.accountUrl}`,
+    `See your account: ${input.accountUrl}`,
   ].join("\n");
 
-  return {
-    to: input.to,
-    subject,
-    html,
-    text,
-    replyTo: CONTACT_EMAIL,
-    attachments: [
-      {
-        filename: "colorful-memories.png",
-        content: Buffer.from(EMAIL_LOGO_PNG_BASE64, "base64"),
-        contentId: LOGO_CID,
-        contentType: "image/png",
-      },
-    ],
-  };
+  return withBrand({ to: input.to, subject, html, text, replyTo: CONTACT_EMAIL });
 }

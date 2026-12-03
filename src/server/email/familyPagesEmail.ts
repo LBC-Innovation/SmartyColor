@@ -1,4 +1,5 @@
 import "server-only";
+import { ctaButtonHtml, logoRowHtml, replyNoteRowHtml, withBrand } from "@/server/email/brand";
 import type { OutgoingEmail } from "@/server/email/resend";
 
 function escapeHtml(value: string): string {
@@ -32,7 +33,6 @@ export function familyPagesEmail(input: {
   const sender = escapeHtml(senderName);
   const pages = input.pageCount === 1 ? "a coloring page" : `${input.pageCount} coloring pages`;
   const note = input.note.trim();
-  const url = escapeHtml(input.makeYourOwnUrl);
 
   const subject = `${senderName} sent you ${pages} to print and color`;
   const lead = `${sender} turned family photos into ${pages} for you. They're attached as a PDF, ready to print on regular paper.`;
@@ -47,8 +47,9 @@ export function familyPagesEmail(input: {
       <tr>
         <td align="center">
           <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:520px;background:#ffffff;border:1px solid #e5e7eb;border-radius:16px;">
+            ${logoRowHtml()}
             <tr>
-              <td style="padding:32px 32px 8px;">
+              <td style="padding:24px 32px 8px;">
                 <p style="margin:0 0 6px;font-size:12px;letter-spacing:0.08em;text-transform:uppercase;color:#64748b;">Coloring pages for you</p>
                 <h1 style="margin:0;font-size:26px;line-height:1.25;font-weight:700;color:#0a101a;">From ${sender}</h1>
               </td>
@@ -62,7 +63,7 @@ export function familyPagesEmail(input: {
             </tr>
             <tr>
               <td style="padding:28px 32px 8px;">
-                <a href="${url}" style="display:inline-block;background:#7446f0;color:#ffffff;text-decoration:none;font-weight:600;font-size:16px;padding:13px 24px;border-radius:999px;">Make your own from your photos</a>
+                ${ctaButtonHtml(input.makeYourOwnUrl, "Make your own from your photos")}
               </td>
             </tr>
             <tr>
@@ -70,6 +71,7 @@ export function familyPagesEmail(input: {
                 <p style="margin:0;">Colorful Memories turns everyday photos into coloring pages and printed coloring books.</p>
               </td>
             </tr>
+            ${replyNoteRowHtml()}
           </table>
           <p style="margin:16px 0 0;font-size:12px;color:#94a3b8;">Colorful Memories · Sent because ${sender} entered your email address.</p>
         </td>
@@ -89,11 +91,11 @@ export function familyPagesEmail(input: {
     `Sent because ${senderName} entered your email address.`,
   ].join("\n");
 
-  return {
+  return withBrand({
     to: input.to,
     subject,
     html,
     text,
     attachments: [{ filename: "coloring-pages.pdf", content: input.pdf }],
-  };
+  });
 }

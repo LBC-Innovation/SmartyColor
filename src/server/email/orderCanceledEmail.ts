@@ -1,5 +1,6 @@
 import "server-only";
 import { CONTACT_EMAIL } from "@/content/marketing";
+import { ctaButtonHtml, logoRowHtml, replyNoteRowHtml, withBrand } from "@/server/email/brand";
 import type { OutgoingEmail } from "@/server/email/resend";
 
 function escapeHtml(value: string): string {
@@ -39,9 +40,8 @@ export function orderCanceledEmail(input: OrderCanceledInput): OutgoingEmail {
     input.refundedCents > 0
       ? `We returned ${usd(input.refundedCents)} to your Colorful Memories wallet balance. You can use it on your next book right away.`
       : null;
-  const follow = `Questions? Reply to this email or write to ${CONTACT_EMAIL}.`;
   const cta = "View your order";
-  const paras = [lead, reason, refund, follow].filter((p): p is string => Boolean(p));
+  const paras = [lead, reason, refund].filter((p): p is string => Boolean(p));
 
   const html = `<!doctype html>
 <html lang="en">
@@ -54,8 +54,9 @@ export function orderCanceledEmail(input: OrderCanceledInput): OutgoingEmail {
       <tr>
         <td align="center">
           <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:520px;background:#ffffff;border:1px solid #e5e7eb;border-radius:16px;">
+            ${logoRowHtml()}
             <tr>
-              <td style="padding:32px 32px 8px;">
+              <td style="padding:24px 32px 8px;">
                 <p style="margin:0 0 6px;font-size:12px;letter-spacing:0.08em;text-transform:uppercase;color:#64748b;">Order ${escapeHtml(shortId)}</p>
                 <h1 style="margin:0;font-size:28px;line-height:1.2;font-weight:700;color:#0a101a;">Your order is canceled</h1>
               </td>
@@ -67,9 +68,10 @@ export function orderCanceledEmail(input: OrderCanceledInput): OutgoingEmail {
             </tr>
             <tr>
               <td style="padding:16px 32px 32px;">
-                <a href="${escapeHtml(input.orderUrl)}" style="display:inline-block;background:#7446f0;color:#ffffff;text-decoration:none;font-weight:600;font-size:16px;padding:13px 24px;border-radius:999px;">${cta}</a>
+                ${ctaButtonHtml(input.orderUrl, cta)}
               </td>
             </tr>
+            ${replyNoteRowHtml()}
           </table>
           <p style="margin:16px 0 0;font-size:12px;color:#94a3b8;">Colorful Memories · Sent because your order was canceled.</p>
         </td>
@@ -79,5 +81,5 @@ export function orderCanceledEmail(input: OrderCanceledInput): OutgoingEmail {
 </html>`;
 
   const text = ["Your order is canceled", "", ...paras.flatMap((p) => [p, ""]), `${cta}: ${input.orderUrl}`].join("\n");
-  return { to: input.to, subject, html, text, replyTo: CONTACT_EMAIL };
+  return withBrand({ to: input.to, subject, html, text, replyTo: CONTACT_EMAIL });
 }
