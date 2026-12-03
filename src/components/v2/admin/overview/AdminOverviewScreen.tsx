@@ -29,6 +29,7 @@ import {
 } from "@/components/v2/admin/ui";
 import { V2UserAvatar } from "@/components/v2/ui/V2UserAvatar";
 import { useAuth } from "@/context/AuthContext";
+import { christmasCleanupDue } from "@/lib/marketing/christmas";
 import * as api from "@/lib/api/client";
 import type { AdminUser, ApiResult } from "@/lib/api/types";
 import type { FinanceReport } from "@/lib/finance/types";
@@ -158,6 +159,7 @@ export function AdminOverviewScreen() {
       />
 
       <div className="space-y-8">
+        {christmasCleanupDue(new Date(now)) ? <ChristmasCleanupNote /> : null}
         {canFinance ? (
           <Section title="Last 30 days" id="kpis" action={<SectionLink href="/admin/finance">View financials</SectionLink>}>
             {finance.error ? (
@@ -343,5 +345,28 @@ export function AdminOverviewScreen() {
         ) : null}
       </div>
     </>
+  );
+}
+
+/**
+ * From Dec 25, 2026: the Christmas shipping notices have switched themselves off and their code is
+ * dead weight. This note stays until that code (and this note) is deleted.
+ */
+function ChristmasCleanupNote() {
+  return (
+    <div role="note" className="rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+      <p className="font-semibold">Christmas is over: remove the Christmas shipping notices</p>
+      <p className="mt-1">
+        The &ldquo;Ordering for Christmas? Check the estimated arrival dates&rdquo; banner and the &ldquo;may not arrive before
+        Christmas&rdquo; checkout warning stopped showing on Dec 25. Their dates and code should now be removed:
+      </p>
+      <ul className="mt-1 list-disc space-y-0.5 pl-5 font-mono text-xs">
+        <li>src/lib/marketing/christmas.ts (CHRISTMAS_DAY, CHRISTMAS_LATE_DELIVERY_FROM)</li>
+        <li>CHRISTMAS_SHIPPING in src/content/marketing.ts</li>
+        <li>HolidayBanner / ChristmasLateWarning and their callers (search for &ldquo;@/lib/marketing/christmas&rdquo;)</li>
+        <li>NEXT_PUBLIC_HOLIDAY_ORDER_BY in the env files and Vercel</li>
+        <li>This note (ChristmasCleanupNote in AdminOverviewScreen.tsx)</li>
+      </ul>
+    </div>
   );
 }

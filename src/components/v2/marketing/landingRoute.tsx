@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { preload } from "react-dom";
 import { LANDING_PAGES, type LandingIntent } from "@/content/marketing";
 import { holidayOrderBy } from "@/lib/marketing/holiday";
+import { christmasNoticesActive } from "@/lib/marketing/christmas";
 import { getMarketingNumbers } from "@/server/marketing/marketingNumbers";
 import { HERO_PHOTO_SIZES, heroImage } from "@/lib/marketing/heroImage";
 import { V2LandingPage } from "@/components/v2/marketing/V2LandingPage";
@@ -38,7 +39,7 @@ export async function LandingRoute({ intent }: { intent: LandingIntent }) {
   const faq = landingFaq(intent, landingValues(numbers, holiday?.label ?? null), isBookFirst(intent, numbers));
   return (
     <>
-      <V2LandingPage intent={intent} numbers={numbers} holiday={holiday} />
+      <V2LandingPage intent={intent} numbers={numbers} holiday={holiday} christmasBanner={christmasNoticesActive()} />
       <script
         type="application/ld+json"
         dangerouslySetInnerHTML={{

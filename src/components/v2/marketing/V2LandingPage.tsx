@@ -71,13 +71,15 @@ type Props = {
   intent: LandingIntent;
   numbers: LandingNumbers;
   holiday: HolidayOrderBy | null;
+  /** The Christmas shipping-dates banner is on (worked out on the server; off from Dec 25). */
+  christmasBanner: boolean;
 };
 
 /**
  * The marketing page for one audience: `/` (default), `/gift`, `/birthday`, `/pets`, `/partners`
  * or `/story`. Copy and the list of sections come from content/marketing.ts (LANDING_PAGES).
  */
-export function V2LandingPage({ intent, numbers, holiday }: Props) {
+export function V2LandingPage({ intent, numbers, holiday, christmasBanner }: Props) {
   const router = useRouter();
   const page = LANDING_PAGES[intent];
   const sections = page.sections;
@@ -109,8 +111,8 @@ export function V2LandingPage({ intent, numbers, holiday }: Props) {
       : page.eyebrow;
   const headline = book?.headline ?? page.headline;
   const subhead = book?.subhead ?? page.subhead;
-  // The one true urgency fact, as a slim bar on the pages people reach through Christmas ads.
-  const showBanner = holiday != null && (intent === "gift" || home);
+  // "Check the arrival dates", as a slim bar on the pages people reach through Christmas ads.
+  const showBanner = christmasBanner && (intent === "gift" || home);
   const finalPhoto = FINAL_CTA_PHOTOS.find((id) => LIFESTYLE_PHOTOS[id].ready && id !== page.heroPhoto) ?? null;
 
   /** Starts the free-page flow. `target` is the page whose promise the visitor is following. */
@@ -209,8 +211,8 @@ export function V2LandingPage({ intent, numbers, holiday }: Props) {
   return (
     <div ref={scrollBoxRef} className="v2-landing flex flex-1 flex-col lg:min-h-0 lg:overflow-y-auto bg-v2-cream bg-[linear-gradient(var(--color-v2-butter),var(--color-v2-butter))] bg-[length:100%_12rem] bg-no-repeat bg-local text-v2-ink">
       {/* The sign-up credit can't pay toward a package, so it stays off while books are on sale. */}
-      {showBanner && holiday ? (
-        <HolidayBanner label={holiday.label} />
+      {showBanner ? (
+        <HolidayBanner />
       ) : sections.partnerContact || book ? null : (
         <SignUpOfferBar values={values} intent={intent} />
       )}

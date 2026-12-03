@@ -33,6 +33,8 @@ import { V2YearAlbumModal } from "@/components/v2/home/V2YearAlbumModal";
 import { clearYearAlbumIntent, yearAlbumIntentFor } from "@/lib/v2/yearAlbumIntent";
 import { KeepAlbumPrompt } from "@/components/v2/studio/KeepAlbumPrompt";
 import { StudioHeader } from "@/components/v2/studio/StudioHeader";
+import { HolidayBanner } from "@/components/v2/marketing/HolidayBanner";
+import { christmasNoticesActive } from "@/lib/marketing/christmas";
 import { UploadStrip } from "@/components/v2/studio/UploadStrip";
 import { PLACEHOLDER_ALBUM_NAME, isAutomaticAlbumName } from "@/components/v2/studio/albumNames";
 import { GallerySkeletonCard, type CardState } from "@/components/v2/studio/GalleryCard";
@@ -813,9 +815,12 @@ export function ColorfulMemoriesApp() {
     return response.blob();
   }
 
+  // Christmas 2026 arrival-dates banner, above the top bar; off from Dec 25 (see lib/marketing/christmas).
+  const christmasBanner = christmasNoticesActive() ? <HolidayBanner /> : null;
+
   if (!hydrated) {
     return (
-      <V2StudioFrame>
+      <V2StudioFrame banner={christmasBanner}>
         <div className="flex flex-1 items-center justify-center pb-[calc(3.5rem+env(safe-area-inset-bottom))] lg:pb-0">
           <p className="flex items-center gap-2 text-sm text-v2-muted">
             <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
@@ -1024,7 +1029,7 @@ export function ColorfulMemoriesApp() {
       : null;
 
   return (
-    <V2StudioFrame pageScroll hideBottomNav={showBookBar || deletion.active}>
+    <V2StudioFrame banner={christmasBanner} pageScroll hideBottomNav={showBookBar || deletion.active}>
       <div className="flex w-full min-w-0 flex-1 flex-col lg:min-h-0 lg:overflow-hidden">
         {addPhotos ? (
           <AddPhotosModal

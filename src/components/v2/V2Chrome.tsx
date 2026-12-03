@@ -183,6 +183,8 @@ export function V2BottomNav() {
 
 type V2StudioFrameProps = {
   sidebar?: ReactNode;
+  /** A full-width strip above the top bar (e.g. the Christmas arrival-dates banner). */
+  banner?: ReactNode;
   children: ReactNode;
   /** Focused flows (checkout) own the bottom of the screen. */
   hideBottomNav?: boolean;
@@ -193,7 +195,7 @@ type V2StudioFrameProps = {
   pageScroll?: boolean;
 };
 
-export function V2StudioFrame({ sidebar, children, hideBottomNav, pageScroll }: V2StudioFrameProps) {
+export function V2StudioFrame({ sidebar, banner, children, hideBottomNav, pageScroll }: V2StudioFrameProps) {
   return (
     <div
       className={cn(
@@ -203,6 +205,7 @@ export function V2StudioFrame({ sidebar, children, hideBottomNav, pageScroll }: 
         pageScroll && "v2-page-scroll",
       )}
     >
+      {banner}
       <V2TopBar />
       <div className="flex w-full flex-1 lg:min-h-0 lg:overflow-hidden">
         {sidebar}

@@ -24,6 +24,8 @@ import type { BookBindingId } from "@/lib/print/bookBindings";
 import { bookOpenSpreads } from "@/lib/print/bookCover";
 import { isBlankBack } from "@/lib/print/bookPagePlan";
 import type { BookWizardPage } from "@/lib/print/bookWizardTypes";
+import { mayMissChristmas } from "@/lib/marketing/christmas";
+import { ChristmasLateWarning } from "@/components/v2/marketing/HolidayBanner";
 
 export type ConfirmStep = "proof" | "overview";
 
@@ -817,6 +819,8 @@ function Overview({
           <p className="mt-2 text-xs text-v2-muted">Your remaining wallet balance after this: {formatCredits(balanceAfter)}</p>
         ) : null}
       </section>
+      {/* Christmas 2026: the chosen speed's latest date is Dec 24 or later (off from Dec 25). */}
+      {!order.isDigital && mayMissChristmas(order.deliveryEstimate?.max ?? order.deliveryEstimate?.min) ? <ChristmasLateWarning /> : null}
       {!order.isDigital && formatDeliveryRange(order.deliveryEstimate) ? (
         <p className="text-sm text-v2-ink">
           <span className="font-semibold">Estimated delivery:</span> {formatDeliveryRange(order.deliveryEstimate)}
