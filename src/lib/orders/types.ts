@@ -63,6 +63,8 @@ export type AddressSuggestion = {
 export type BookOrderSummary = {
   id: string;
   projectTitle: string | null;
+  /** The album the book was made from, when it still exists. */
+  projectId: string | null;
   productId: string;
   productName: string;
   /** Printed sides, as the printer counts them (blank backs included). */
@@ -124,7 +126,8 @@ export type FulfillmentStep = {
   id: string;
   label: string;
   description: string;
-  state: "complete" | "current" | "upcoming";
+  /** "canceled": the order stopped here (canceled, refunded or failed); later steps stay upcoming. */
+  state: "complete" | "current" | "upcoming" | "canceled";
   occurredAt: string | null;
 };
 
@@ -149,8 +152,6 @@ export type BookOrderDetail = BookOrderSummary & {
   luluPrintJobId: number | null;
   canceledAt: string | null;
   cancelReason: string | null;
-  /** The album the book was made from, when it still exists. */
-  projectId: string | null;
   /** Canceled by an admin so the customer can change the book and order it again. */
   reopenedForEdits: boolean;
   timeline: FulfillmentStep[];

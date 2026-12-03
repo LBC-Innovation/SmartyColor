@@ -135,6 +135,7 @@ function mapSummary(row: OrderRow): BookOrderSummary {
   return {
     id: row.id,
     projectTitle: row.project_title,
+    projectId: row.project_id ?? null,
     productId: row.product_id,
     productName: productName(row),
     pageCount: row.page_count,
@@ -222,7 +223,6 @@ function mapDetail(row: OrderRow, events: EventRow[]): BookOrderDetail {
     luluPrintJobId: row.lulu_print_job_id,
     canceledAt: row.canceled_at ?? null,
     cancelReason: row.cancel_reason ?? null,
-    projectId: row.project_id ?? null,
     reopenedForEdits: row.status === "canceled" && events.some((e) => e.kind === REOPEN_EVENT_KIND),
     timeline,
     events: mapEvents(events),
@@ -1188,7 +1188,7 @@ export async function listOrdersForUser(userId: string): Promise<ApiResult<BookO
       total_cents, subtotal_cents, shipping_cents, tax_cents, covered_cents, credits_applied,
       shipping_level, lulu_status_name, tracking_number, tracking_urls,
       estimated_delivery_min, estimated_delivery_max, created_at, updated_at, paid_at,
-      lulu_production_due_at, refunded_cents, first_page:print_pages->0,
+      lulu_production_due_at, refunded_cents, project_id, first_page:print_pages->0,
       print_products ( name )
     `,
     )
@@ -1201,12 +1201,33 @@ export async function listOrdersForUser(userId: string): Promise<ApiResult<BookO
   }
 
   const rows = data as (OrderRow & { first_page: unknown })[];
-  const summaries = rows.map(mapSummary);
+  const summaries = await withAlbumsByTitle(userId, rows.map(mapSummary)).catch(() => rows.map(mapSummary));
   const thumbs = await orderThumbUrls(rows).catch(() => new Map<string, string>());
   return {
     data: summaries.map((s) => ({ ...s, thumbUrl: thumbs.get(s.id) ?? null })),
     error: null,
   };
+}
+
+/**
+ * Orders placed before late November 2026 never recorded their album. Match those to the
+ * customer's album of the same name, only when exactly one album has that name, so the home
+ * page's "Ordered" chip and the album's orders page include them.
+ */
+async function withAlbumsByTitle(userId: string, summaries: BookOrderSummary[]): Promise<BookOrderSummary[]> {
+  if (!summaries.some((s) => !s.projectId && s.projectTitle?.trim())) return summaries;
+  const { data, error } = await getSupabaseAdmin().from("library_projects").select("id, name").eq("user_id", userId);
+  if (error) throw new Error(error.message);
+  const byName = new Map<string, string[]>();
+  for (const p of (data ?? []) as { id: string; name: string | null }[]) {
+    const key = p.name?.trim();
+    if (key) byName.set(key, [...(byName.get(key) ?? []), p.id]);
+  }
+  return summaries.map((s) => {
+    if (s.projectId) return s;
+    const ids = byName.get(s.projectTitle?.trim() ?? "");
+    return ids?.length === 1 ? { ...s, projectId: ids[0] } : s;
+  });
 }
 
 const photoRevisionId = (page: unknown): string | null => {

@@ -471,6 +471,15 @@ export function updateUserFeatures(
   });
 }
 
+/** "Contact for help" on the home page: emails the support inbox with the account's details. */
+export function sendSupportRequest(input: {
+  name: string;
+  message: string;
+  client: { pageUrl?: string; timeZone?: string; locale?: string; localTime?: string; screen?: string };
+}): Promise<ApiResult<{ sent: true }>> {
+  return request<{ sent: true }>("/support", { method: "POST", body: JSON.stringify(input) });
+}
+
 export function listOrders(): Promise<ApiResult<BookOrderSummary[]>> {
   return request<BookOrderSummary[]>("/orders");
 }
