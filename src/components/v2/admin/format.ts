@@ -16,16 +16,27 @@ export function signedMoney(cents: number): string {
   return `${rounded > 0 ? "+" : "−"}${money(Math.abs(rounded))}`;
 }
 
+/**
+ * Dollars to four decimals ("$0.0412"). A real but tiny amount reads "<$0.0001" instead of
+ * rounding to "$0.0000", which looks like nothing was spent. Exact zero stays "$0.0000".
+ */
+function fourDecimals(dollars: number): string {
+  const sign = dollars < 0 ? "−" : "";
+  const abs = Math.abs(dollars);
+  if (abs > 0 && abs < 0.00005) return `${sign}<$0.0001`;
+  return `${sign}$${abs.toFixed(4)}`;
+}
+
 /** AI amounts in cents with sub-cent precision, shown as "$0.0412". */
 export function usd4FromCents(cents: number | null | undefined): string {
   if (cents == null || !Number.isFinite(cents)) return "—";
-  return `${cents < 0 ? "−" : ""}$${(Math.abs(cents) / 100).toFixed(4)}`;
+  return fourDecimals(cents / 100);
 }
 
 /** AI amounts in dollars, shown as "$0.0412". */
 export function usd4(dollars: number | null | undefined): string {
   if (dollars == null || !Number.isFinite(dollars)) return "—";
-  return `${dollars < 0 ? "−" : ""}$${Math.abs(dollars).toFixed(4)}`;
+  return fourDecimals(dollars);
 }
 
 /** Cost in dollars: cents precision normally, four decimals below a cent so tiny costs don't read as $0.00. */
