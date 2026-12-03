@@ -10,6 +10,8 @@ import { useAuth } from "@/context/AuthContext";
 import { DEFAULT_FEATURE_ACCESS, homePathFor } from "@/lib/auth/features";
 import { formatCredits } from "@/lib/credits/money";
 import { CircleDollarSign } from "lucide-react";
+import { HolidayBanner } from "@/components/v2/marketing/HolidayBanner";
+import { christmasNoticesActive } from "@/lib/marketing/christmas";
 import { V2BrandLogo } from "@/components/v2/ui/V2BrandLogo";
 import {
   isV2NavItemActive,
@@ -183,8 +185,6 @@ export function V2BottomNav() {
 
 type V2StudioFrameProps = {
   sidebar?: ReactNode;
-  /** A full-width strip above the top bar (e.g. the Christmas arrival-dates banner). */
-  banner?: ReactNode;
   children: ReactNode;
   /** Focused flows (checkout) own the bottom of the screen. */
   hideBottomNav?: boolean;
@@ -195,7 +195,7 @@ type V2StudioFrameProps = {
   pageScroll?: boolean;
 };
 
-export function V2StudioFrame({ sidebar, banner, children, hideBottomNav, pageScroll }: V2StudioFrameProps) {
+export function V2StudioFrame({ sidebar, children, hideBottomNav, pageScroll }: V2StudioFrameProps) {
   return (
     <div
       className={cn(
@@ -205,7 +205,9 @@ export function V2StudioFrame({ sidebar, banner, children, hideBottomNav, pageSc
         pageScroll && "v2-page-scroll",
       )}
     >
-      {banner}
+      {/* Christmas 2026 arrival-dates banner on every app page, admin included; off from Dec 25
+          (see lib/marketing/christmas). */}
+      {christmasNoticesActive() ? <HolidayBanner /> : null}
       <V2TopBar />
       <div className="flex w-full flex-1 lg:min-h-0 lg:overflow-hidden">
         {sidebar}

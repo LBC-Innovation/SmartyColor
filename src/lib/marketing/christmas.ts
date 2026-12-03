@@ -1,6 +1,6 @@
 /**
  * Christmas 2026 shipping notices: the "check the estimated arrival dates" banner on the homepage,
- * gift page and gallery, and the "may not arrive before Christmas" warning on the order's price card.
+ * gift page and every app page (admin included), and the "may not arrive before Christmas" warning on the order's price card.
  * Both turn themselves off on CHRISTMAS_DAY (US Pacific). From then on the admin overview shows a
  * reminder to delete this file and its callers (search for "@/lib/marketing/christmas").
  */
