@@ -7,7 +7,9 @@ import {
   ArrowRight,
   BookOpen,
   CalendarHeart,
+  CircleCheck,
   ImagePlus,
+  LifeBuoy,
   Loader2,
   LogOut,
   Package,
@@ -18,7 +20,8 @@ import {
 } from "lucide-react";
 import { V2StudioFrame } from "@/components/v2/V2Chrome";
 import { V2OrderTrackCard } from "@/components/v2/orders/V2OrderTrackCard";
-import { isUnpaid } from "@/components/v2/orders/V2MyOrdersStudio";
+import { isPlacedOrder, isUnpaid } from "@/components/v2/orders/V2MyOrdersStudio";
+import { V2ContactHelpModal } from "@/components/v2/home/V2ContactHelpModal";
 import { V2YearAlbumModal } from "@/components/v2/home/V2YearAlbumModal";
 import { V2HeardFromCard } from "@/components/v2/home/V2HeardFromCard";
 import { useV2Toast } from "@/components/v2/V2Toast";
@@ -41,6 +44,11 @@ const CONTENT = "mx-auto w-full max-w-6xl px-4 py-6 sm:px-6 sm:py-8";
 
 function albumHref(projectId: string): string {
   return `${STUDIO_PATH}?album=${encodeURIComponent(projectId)}`;
+}
+
+/** The orders made from one album, from the "Ordered" chip on its card. */
+function albumOrdersHref(projectId: string): string {
+  return `/orders?album=${encodeURIComponent(projectId)}`;
 }
 
 const IN_PROGRESS_ORDER: BookOrderStatus[] = ["paid", "submitting_to_lulu", "submitted_to_lulu", "in_production", "shipped"];
@@ -76,7 +84,8 @@ const COLLAGE_TILES: Record<number, string[]> = {
 };
 
 /** A small collage of the album's photos, or a soft placeholder for an empty album. */
-function AlbumCollage({ urls, shared }: { urls: string[]; shared: boolean }) {
+/** `ordered` moves the corner badges below the "Ordered" bar along the top. */
+function AlbumCollage({ urls, shared, ordered }: { urls: string[]; shared: boolean; ordered: boolean }) {
   const shown = urls.slice(0, 4);
   return (
     <div className="relative aspect-[4/3] w-full overflow-hidden bg-v2-primary-light">
@@ -100,7 +109,7 @@ function AlbumCollage({ urls, shared }: { urls: string[]; shared: boolean }) {
         </span>
       )}
       {shared ? (
-        <span className="absolute left-2 top-2 inline-flex items-center gap-1 rounded-full bg-white/90 px-2 py-0.5 text-[11px] font-semibold text-v2-navy shadow-sm">
+        <span className={`absolute left-2 ${ordered ? "top-12" : "top-2"} inline-flex items-center gap-1 rounded-full bg-white/90 px-2 py-0.5 text-[11px] font-semibold text-v2-navy shadow-sm`}>
           <Users className="h-3 w-3" aria-hidden />
           Shared
         </span>
@@ -185,11 +194,62 @@ function OrdersToTrackAction({ orders }: { orders: BookOrderSummary[] }) {
   );
 }
 
+/** Opens the "Contact for help" form, which emails support with the account's details. */
+function ContactHelpAction() {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <button type="button" onClick={() => setOpen(true)} className={`${QUICK_ACTION_ROW} w-full text-left`}>
+        <QuickActionTile>
+          <LifeBuoy className="h-6 w-6" aria-hidden />
+        </QuickActionTile>
+        <QuickActionText title="Contact For Help" detail="Message our support team" />
+        <QuickActionArrow />
+      </button>
+      {open ? <V2ContactHelpModal onClose={() => setOpen(false)} /> : null}
+    </>
+  );
+}
+
+/**
+ * "Ordered" on an album card: a full-width bar along the top of the collage, linking to the
+ * album's orders, while the rest of the card still opens the album. It sits beside the card's link
+ * (links can't nest), in a layer matching the collage (inside the card's 1px border) so it lands on
+ * the picture's top edge.
+ */
+function OrderedChip({ projectId, name }: { projectId: string; name: string }) {
+  return (
+    <span className="pointer-events-none absolute inset-x-px top-px z-10 aspect-[4/3]">
+      <Link
+        href={albumOrdersHref(projectId)}
+        aria-label={`See orders from “${name}”`}
+        title="See this album's orders"
+        className="pointer-events-auto absolute inset-x-0 top-0 flex min-h-10 rounded-t-[11px] lg:rounded-t-[15px] items-center justify-center gap-1.5 bg-emerald-600/95 px-3 text-xs font-semibold text-white backdrop-blur-sm transition hover:bg-emerald-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-white sm:text-sm"
+      >
+        <CircleCheck className="h-4 w-4 shrink-0" aria-hidden />
+        Ordered
+        <ArrowRight className="h-4 w-4 shrink-0" aria-hidden />
+      </Link>
+    </span>
+  );
+}
+
 /**
  * Delete (or leave, for an album shared with you) on an album card. Always shown on touch screens;
  * with a mouse it appears when the card is hovered or the button has keyboard focus.
  */
-function RemoveAlbumButton({ name, shared, onClick }: { name: string; shared: boolean; onClick: () => void }) {
+function RemoveAlbumButton({
+  name,
+  shared,
+  belowBar,
+  onClick,
+}: {
+  name: string;
+  shared: boolean;
+  /** The card has the "Ordered" bar along its top: sit just under it. */
+  belowBar: boolean;
+  onClick: () => void;
+}) {
   const Icon = shared ? LogOut : Trash2;
   const label = shared ? `Leave “${name}”` : `Delete “${name}”`;
   return (
@@ -198,7 +258,7 @@ function RemoveAlbumButton({ name, shared, onClick }: { name: string; shared: bo
       onClick={onClick}
       aria-label={label}
       title={shared ? "Leave album" : "Delete album"}
-      className="absolute right-2 top-2 z-10 flex h-9 w-9 items-center justify-center rounded-full bg-white/95 text-v2-muted shadow-sm ring-1 ring-black/5 transition hover:bg-white hover:text-red-600 focus-visible:opacity-100 pointer-fine:opacity-0 pointer-fine:group-hover/album:opacity-100 pointer-fine:group-focus-within/album:opacity-100"
+      className={`absolute right-2 ${belowBar ? "top-12" : "top-2"} z-10 flex h-9 w-9 items-center justify-center rounded-full bg-white/95 text-v2-muted shadow-sm ring-1 ring-black/5 transition hover:bg-white hover:text-red-600 focus-visible:opacity-100 pointer-fine:opacity-0 pointer-fine:group-hover/album:opacity-100 pointer-fine:group-focus-within/album:opacity-100`}
     >
       <Icon className="h-4 w-4" aria-hidden />
     </button>
@@ -245,6 +305,8 @@ export function V2HomeStudio() {
   const [projects, setProjects] = useState<LibraryProject[] | null>(null);
   const [cart, setCart] = useState<BookCartSummary | null>(null);
   const [orders, setOrders] = useState<BookOrderSummary[] | null>(null);
+  // Albums with a paid book (not canceled or refunded): their tiles show "Ordered" and open their orders.
+  const [orderedAlbumIds, setOrderedAlbumIds] = useState<ReadonlySet<string>>(() => new Set());
   const [loadError, setLoadError] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
   const [yearAlbumOpen, setYearAlbumOpen] = useState(false);
@@ -289,7 +351,12 @@ export function V2HomeStudio() {
       // A missing cart list only hides the card.
       if (!cartsRes.error) setCart(cartsRes.data?.[0] ?? null);
       // Same for orders.
-      if (!api.isError(ordersRes)) setOrders(ordersToTrack(ordersRes.data));
+      if (!api.isError(ordersRes)) {
+        setOrders(ordersToTrack(ordersRes.data));
+        setOrderedAlbumIds(
+          new Set(ordersRes.data.filter(isPlacedOrder).flatMap((o) => (o.projectId ? [o.projectId] : []))),
+        );
+      }
       },
     );
     return () => {
@@ -349,16 +416,16 @@ export function V2HomeStudio() {
           ) : (
             <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_21rem] lg:items-start xl:grid-cols-[minmax(0,1fr)_23rem]">
               {/* Desktop: a column of its own for quick actions, with orders to track under them. */}
-              {cart || orders ? (
-                <div className="hidden min-w-0 space-y-8 lg:sticky lg:top-0 lg:col-start-2 lg:row-start-1 lg:block">
-                  {cart ? (
-                    <section aria-labelledby="home-quick-actions-side">
-                      <h2 id="home-quick-actions-side" className="v2-section-title mb-3">
-                        Quick actions
-                      </h2>
-                      <ContinueBookAction cart={cart} />
-                    </section>
-                  ) : null}
+              <div className="hidden min-w-0 space-y-8 lg:sticky lg:top-0 lg:col-start-2 lg:row-start-1 lg:block">
+                  <section aria-labelledby="home-quick-actions-side">
+                    <h2 id="home-quick-actions-side" className="v2-section-title mb-3">
+                      Quick actions
+                    </h2>
+                    <div className="space-y-3">
+                      {cart ? <ContinueBookAction cart={cart} /> : null}
+                      <ContactHelpAction />
+                    </div>
+                  </section>
                   {orders ? (
                     <aside aria-labelledby="home-orders" className="min-w-0">
                       <div className="mb-3 flex items-center justify-between gap-2">
@@ -399,31 +466,9 @@ export function V2HomeStudio() {
                       )}
                     </aside>
                   ) : null}
-                </div>
-              ) : null}
+              </div>
 
               <div className="min-w-0 space-y-8 lg:col-start-1 lg:row-start-1">
-              {cart || hasOrdersToTrack ? (
-                // Phones and tablets: desktop shows quick actions and orders in the right-hand column.
-                <section aria-labelledby="home-quick-actions" className="lg:hidden">
-                  <h2 id="home-quick-actions" className="v2-section-title mb-3">
-                    Quick actions
-                  </h2>
-                  <ul className="grid grid-cols-[minmax(0,1fr)] gap-3 sm:grid-cols-2">
-                    {cart ? (
-                      <li>
-                        <ContinueBookAction cart={cart} />
-                      </li>
-                    ) : null}
-                    {hasOrdersToTrack && orders ? (
-                      <li>
-                        <OrdersToTrackAction orders={orders} />
-                      </li>
-                    ) : null}
-                  </ul>
-                </section>
-              ) : null}
-
               <V2HeardFromCard />
 
               <section aria-labelledby="home-albums">
@@ -440,13 +485,19 @@ export function V2HomeStudio() {
                       />
                     </li>
                   ) : null}
-                  {projects.map((project) => (
+                  {projects.map((project) => {
+                    const ordered = orderedAlbumIds.has(project.id);
+                    return (
                     <li key={project.id} className="group/album relative">
                       <Link
                         href={albumHref(project.id)}
                         className="v2-panel group flex h-full flex-col overflow-hidden transition hover:border-v2-primary/40 hover:shadow-md"
                       >
-                        <AlbumCollage urls={project.previewUrls ?? []} shared={project.role === "contributor"} />
+                        <AlbumCollage
+                          urls={project.previewUrls ?? []}
+                          shared={project.role === "contributor"}
+                          ordered={ordered}
+                        />
                         <span className="min-w-0 px-3 py-2.5">
                           <span className="block truncate font-semibold text-v2-ink" title={project.name}>
                             {project.name}
@@ -458,8 +509,10 @@ export function V2HomeStudio() {
                           </span>
                         </span>
                       </Link>
+                      {ordered ? <OrderedChip projectId={project.id} name={project.name} /> : null}
                       {canRemove ? (
                         <RemoveAlbumButton
+                          belowBar={ordered}
                           name={project.name}
                           shared={project.role === "contributor"}
                           onClick={() => {
@@ -476,7 +529,8 @@ export function V2HomeStudio() {
                         />
                       ) : null}
                     </li>
-                  ))}
+                    );
+                  })}
                   <li>
                     <button
                       type="button"
@@ -499,6 +553,28 @@ export function V2HomeStudio() {
                   </li>
                 </ul>
               </section>
+
+              {/* Phones and tablets, under the albums: desktop shows quick actions and orders in the right-hand column. */}
+              <section aria-labelledby="home-quick-actions" className="lg:hidden">
+                  <h2 id="home-quick-actions" className="v2-section-title mb-3">
+                    Quick actions
+                  </h2>
+                  <ul className="grid grid-cols-[minmax(0,1fr)] gap-3 sm:grid-cols-2">
+                    {cart ? (
+                      <li>
+                        <ContinueBookAction cart={cart} />
+                      </li>
+                    ) : null}
+                    {hasOrdersToTrack && orders ? (
+                      <li>
+                        <OrdersToTrackAction orders={orders} />
+                      </li>
+                    ) : null}
+                    <li>
+                      <ContactHelpAction />
+                    </li>
+                  </ul>
+                </section>
 
               </div>
             </div>

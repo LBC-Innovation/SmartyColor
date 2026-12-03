@@ -91,6 +91,18 @@ export function buildFulfillmentTimeline(input: {
     return "placed";
   })();
 
+  // A canceled, refunded or failed order stops at "Order placed": a red X there, nothing in
+  // progress, and no times on steps it never reached.
+  if (input.status === "canceled" || input.status === "refunded" || input.status === "failed") {
+    return STEP_DEFS.map((step) => ({
+      id: step.id,
+      label: step.label,
+      description: step.description,
+      state: step.id === "placed" ? "canceled" : "upcoming",
+      occurredAt: step.id === "placed" ? timestamps.placed : null,
+    }));
+  }
+
   return STEP_DEFS.map((step, index) => {
     const stepRank = index + 1;
     let state: FulfillmentStep["state"] = "upcoming";

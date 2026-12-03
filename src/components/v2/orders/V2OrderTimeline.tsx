@@ -1,6 +1,6 @@
 import type { FulfillmentStep } from "@/lib/orders/types";
 import { cn } from "@/lib/cn";
-import { Check, Circle, Loader2 } from "lucide-react";
+import { Check, Circle, Loader2, X } from "lucide-react";
 
 function formatWhen(iso: string | null): string | null {
   if (!iso) return null;
@@ -31,10 +31,16 @@ export function V2OrderTimeline({ steps }: { steps: FulfillmentStep[] }) {
                 step.state === "complete" && "border-emerald-500 bg-emerald-500 text-white",
                 step.state === "current" && "border-v2-primary bg-v2-primary-light text-v2-primary",
                 step.state === "upcoming" && "border-gray-200 bg-white text-gray-300",
+                step.state === "canceled" && "border-red-500 bg-red-50 text-red-600",
               )}
             >
               {step.state === "complete" ? (
                 <Check className="h-4 w-4" aria-hidden />
+              ) : step.state === "canceled" ? (
+                <>
+                  <X className="h-4 w-4" strokeWidth={3} aria-hidden />
+                  <span className="sr-only">Stopped</span>
+                </>
               ) : step.state === "current" ? (
                 <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
               ) : (

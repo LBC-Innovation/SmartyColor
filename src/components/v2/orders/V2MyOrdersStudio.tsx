@@ -4,7 +4,7 @@ import { orderPagesLabel } from "@/lib/orders/blankBacks";
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { useV2Toast } from "@/components/v2/V2Toast";
-import { Download, Loader2, Package, RefreshCw, Truck } from "lucide-react";
+import { ArrowLeft, Download, FolderOpen, Loader2, Package, RefreshCw, Truck } from "lucide-react";
 import { V2GuestGate } from "@/components/v2/auth/V2GuestGate";
 import { GUEST_GATES } from "@/content/marketing";
 import { withNextParam } from "@/lib/auth/nextPath";
@@ -36,9 +36,26 @@ export function orderTitle(order: BookOrderSummary): string {
   return order.projectTitle?.trim() || order.productName;
 }
 
-export function V2MyOrdersStudio() {
+/** Orders that count as "ordered" on an album tile: paid for and not canceled or refunded. */
+export function isPlacedOrder(order: BookOrderSummary): boolean {
+  return !isUnpaid(order) && order.status !== "canceled" && order.status !== "refunded";
+}
+
+/** The newest book title for an album's orders: the album's name when it was ordered. */
+function albumTitleFrom(orders: BookOrderSummary[]): string | null {
+  const titled = orders.find((o) => o.projectTitle?.trim());
+  return titled?.projectTitle?.trim() ?? null;
+}
+
+/**
+ * The customer's orders. With `albumId`, only the books made from that album (reached from an
+ * "Ordered" album tile on the home page), with a way back to the album and to every order.
+ */
+export function V2MyOrdersStudio({ albumId = null }: { albumId?: string | null } = {}) {
   const { user, loading: authLoading, refreshUser } = useAuth();
-  const [orders, setOrders] = useState<BookOrderSummary[]>([]);
+  const [allOrders, setOrders] = useState<BookOrderSummary[]>([]);
+  const orders = albumId ? allOrders.filter((o) => o.projectId === albumId) : allOrders;
+  const albumTitle = albumId ? albumTitleFrom(orders) : null;
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [downloadingId, setDownloadingId] = useState<string | null>(null);
@@ -77,14 +94,39 @@ export function V2MyOrdersStudio() {
     <V2StudioFrame>
       <main className="flex-1 lg:min-h-0 lg:overflow-y-auto lg:overscroll-y-contain pb-[calc(3.5rem+env(safe-area-inset-bottom))] lg:pb-6">
         <div className="mx-auto w-full max-w-3xl px-5 py-6 sm:px-8 sm:py-8">
+          {albumId ? (
+            <Link
+              href="/home"
+              className="-mt-2 mb-2 inline-flex min-h-11 items-center gap-1.5 text-sm font-semibold text-v2-link hover:underline"
+            >
+              <ArrowLeft className="h-4 w-4" aria-hidden />
+              Home
+            </Link>
+          ) : null}
           <header className="mb-6 flex flex-wrap items-start justify-between gap-3">
-            <div>
-              <h1 className="v2-brand-title text-2xl tracking-tight text-v2-ink sm:text-3xl">
-                My orders
+            <div className="min-w-0">
+              {albumId ? (
+                <p className="text-xs font-semibold uppercase tracking-wide text-v2-muted">Album orders</p>
+              ) : null}
+              <h1 className="v2-brand-title truncate text-2xl tracking-tight text-v2-ink sm:text-3xl">
+                {albumId ? albumTitle || "This album" : "My orders"}
               </h1>
               <p className="mt-2 max-w-xl text-sm leading-relaxed text-v2-muted sm:text-base">
-                Track your printed books and download your print-at-home PDFs again.
+                {albumId
+                  ? "Every book you've ordered from this album, with delivery dates and tracking."
+                  : "Track your printed books and download your print-at-home PDFs again."}
               </p>
+              {albumId ? (
+                <div className="mt-3 flex flex-wrap gap-2">
+                  <Link href={`${STUDIO_PATH}?album=${encodeURIComponent(albumId)}`} className="v2-btn-outline min-h-11 text-sm">
+                    <FolderOpen className="h-4 w-4" aria-hidden />
+                    Open album
+                  </Link>
+                  <Link href="/orders" className="inline-flex min-h-11 items-center px-2 text-sm font-semibold text-v2-link hover:underline">
+                    See all orders
+                  </Link>
+                </div>
+              ) : null}
             </div>
             {user ? (
               <button
@@ -121,7 +163,7 @@ export function V2MyOrdersStudio() {
           ) : orders.length === 0 ? (
             <div className="v2-panel flex flex-col items-center gap-3 p-8 text-center">
               <Package className="h-10 w-10 text-v2-muted" aria-hidden />
-              <p className="text-sm font-semibold text-v2-ink">No orders yet</p>
+              <p className="text-sm font-semibold text-v2-ink">{albumId ? "No orders from this album" : "No orders yet"}</p>
               <p className="max-w-sm text-sm text-v2-muted">
                 Books you order show up here with delivery dates and tracking.
               </p>

@@ -1502,3 +1502,70 @@ body:has(.v2-shell) {
     box-shadow: 0 0 0 3px rgb(116 70 240 / 0.35);
   }
 }
+
+/* "Contact for help" sent: the check pops in, its ring draws round, a soft halo pulses out, then the words rise. */
+@keyframes v2-help-sent-pop {
+  0% {
+    opacity: 0;
+    transform: scale(0.4);
+  }
+  60% {
+    opacity: 1;
+    transform: scale(1.12);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+@keyframes v2-help-sent-ring {
+  from {
+    stroke-dashoffset: 1;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+@keyframes v2-help-sent-halo {
+  from {
+    opacity: 0.45;
+    transform: scale(0.8);
+  }
+  to {
+    opacity: 0;
+    transform: scale(1.9);
+  }
+}
+@keyframes v2-help-sent-rise {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+.v2-help-sent-pop {
+  animation: v2-help-sent-pop 520ms cubic-bezier(0.34, 1.56, 0.64, 1) both;
+}
+.v2-help-sent-ring {
+  stroke-dasharray: 1;
+  animation: v2-help-sent-ring 700ms ease-out 150ms both;
+}
+.v2-help-sent-halo {
+  animation: v2-help-sent-halo 1100ms ease-out 250ms both;
+}
+.v2-help-sent-rise {
+  animation: v2-help-sent-rise 420ms ease-out both;
+}
+@media (prefers-reduced-motion: reduce) {
+  .v2-help-sent-pop,
+  .v2-help-sent-ring,
+  .v2-help-sent-halo,
+  .v2-help-sent-rise {
+    animation: none;
+  }
+  .v2-help-sent-halo {
+    opacity: 0;
+  }
+}
