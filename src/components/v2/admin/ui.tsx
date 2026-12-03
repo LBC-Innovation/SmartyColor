@@ -15,7 +15,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { cn } from "@/lib/cn";
-import type { Tone } from "@/components/v2/admin/format";
+import { isUnderACent, usdCost, usdExact, type Tone } from "@/components/v2/admin/format";
 
 // --- Page structure -----------------------------------------------------------------------------
 
@@ -239,6 +239,24 @@ export function KpiTile({
 
 export function KpiGrid({ children }: { children: ReactNode }) {
   return <div className="grid grid-cols-2 gap-4 xl:grid-cols-4">{children}</div>;
+}
+
+/**
+ * A cost for a table column, to the cent. Every row keeps room for the "~" that marks a real cost
+ * under a cent, so the dollar signs line up down the column; hover shows the exact amount.
+ */
+export function CostCell({ usd }: { usd: number | null | undefined }) {
+  if (usd == null || !Number.isFinite(usd)) return <>—</>;
+  const approx = isUnderACent(usd);
+  return (
+    <span className="whitespace-nowrap tabular-nums" title={approx ? `About ${usdExact(usd)}` : undefined}>
+      <span aria-hidden className={approx ? undefined : "invisible"}>
+        ~
+      </span>
+      {approx ? <span className="sr-only">less than a cent, </span> : null}
+      {usdCost(usd).replace(/^~/, "")}
+    </span>
+  );
 }
 
 export function DefinitionList({

@@ -28,12 +28,33 @@ export function usd4(dollars: number | null | undefined): string {
   return `${dollars < 0 ? "−" : ""}$${Math.abs(dollars).toFixed(4)}`;
 }
 
-/** Cost in dollars: cents precision normally, four decimals below a cent so tiny costs don't read as $0.00. */
+/** A real cost too small to show in cents: lists show it as "~$0.00". */
+export function isUnderACent(dollars: number | null | undefined): boolean {
+  return dollars != null && Number.isFinite(dollars) && dollars !== 0 && Math.abs(dollars) < 0.01;
+}
+
+function cents2(abs: number): string {
+  return abs.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}
+
+/**
+ * Cost in dollars for lists and tiles, always to the cent so columns stay narrow. A real cost
+ * under a cent reads "~$0.00" so it isn't mistaken for nothing; the customer drawer shows it exactly.
+ */
 export function usdCost(dollars: number | null | undefined): string {
   if (dollars == null || !Number.isFinite(dollars)) return "—";
+  if (isUnderACent(dollars)) return "~$0.00";
+  const rounded = Math.round(dollars * 100) / 100;
+  if (rounded === 0) return "$0.00";
+  return `${rounded < 0 ? "−" : ""}$${cents2(Math.abs(rounded))}`;
+}
+
+/** Cost in dollars as it really is: cents from a cent up, two significant digits below ("$0.000049"). */
+export function usdExact(dollars: number | null | undefined): string {
+  if (dollars == null || !Number.isFinite(dollars)) return "—";
   if (dollars === 0) return "$0.00";
-  if (Math.abs(dollars) < 0.01) return usd4(dollars);
-  const text = Math.abs(dollars).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const abs = Math.abs(dollars);
+  const text = abs >= 0.01 ? cents2(abs) : abs.toLocaleString("en-US", { maximumSignificantDigits: 2, maximumFractionDigits: 20 });
   return `${dollars < 0 ? "−" : ""}$${text}`;
 }
 

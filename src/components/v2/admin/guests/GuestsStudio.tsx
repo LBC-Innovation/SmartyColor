@@ -10,6 +10,7 @@ import { CHART_COLORS, TrendChart } from "@/components/v2/admin/TrendChart";
 import { aiActionLabel, count, fullDateTime, percent, relativeTime, shortDate, usd4, usdCost } from "@/components/v2/admin/format";
 import {
   Callout,
+  CostCell,
   DefinitionList,
   EmptyState,
   ErrorPanel,
@@ -140,7 +141,7 @@ function GuestCostsView({ tabs }: { tabs: ReactNode }) {
     },
     { key: "place", header: "Location", cell: (r) => <Place row={r} />, sortValue: (r) => placeLabel(r) ?? "" },
     { key: "calls", header: "AI calls", align: "right", cell: (r) => count(r.calls), sortValue: (r) => r.calls },
-    { key: "cost", header: "Cost", align: "right", cell: (r) => usdCost(r.costUsd), sortValue: (r) => r.costUsd },
+    { key: "cost", header: "Cost", align: "right", cell: (r) => <CostCell usd={r.costUsd} />, sortValue: (r) => r.costUsd },
     { key: "first", header: "First seen", hideBelow: "xl", cell: (r) => shortDate(r.firstAt), sortValue: (r) => r.firstAt },
     { key: "last", header: "Last seen", hideBelow: "md", cell: (r) => <When iso={r.lastAt} />, sortValue: (r) => r.lastAt },
   ];
