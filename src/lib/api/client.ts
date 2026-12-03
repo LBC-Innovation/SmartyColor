@@ -20,7 +20,8 @@ import type { AdminUserAlbums } from "@/lib/admin/userAlbums";
 import type { BookCart, BookCartInput, BookCartSummary } from "@/lib/orders/cartTypes";
 import type { AdminPricingData, PriceItem, PriceSku, PrintCostSample } from "@/lib/pricing/types";
 import type { FinanceCost, FinanceCostInput, FinanceReport, FinanceSettings } from "@/lib/finance/types";
-import type { GuestCall, GuestCostsReport } from "@/lib/guests/types";
+import type { GuestCall, GuestCostsReport, VisitorsReport } from "@/lib/guests/types";
+import type { MetaReport } from "@/lib/marketing/metaTypes";
 import type { FilesReport } from "@/lib/files/types";
 import type { AcquisitionReport, AttributionModel, MarketingLink, MarketingLinkInput, SpendEntry } from "@/lib/marketing/acquisitionTypes";
 
@@ -739,6 +740,11 @@ export function recordPageView(path: string, search: string): Promise<ApiResult<
   return request<{ recorded: boolean }>("/page-views", { method: "POST", body: JSON.stringify({ path, search }), keepalive: true });
 }
 
+/** Records this browser session's visit (address, rough location and source). */
+export function recordSiteVisit(input: { path: string; search: string; referrer: string | null }): Promise<ApiResult<{ recorded: boolean }>> {
+  return request<{ recorded: boolean }>("/visits", { method: "POST", body: JSON.stringify(input), keepalive: true });
+}
+
 export function adminUserAlbums(userId: string): Promise<ApiResult<AdminUserAlbums>> {
   return request<AdminUserAlbums>(`/admin/users/${userId}/albums`);
 }
@@ -757,6 +763,16 @@ export function adminUserHistory(userId: string): Promise<ApiResult<UserHistory>
 
 export function adminGuestCosts(): Promise<ApiResult<GuestCostsReport>> {
   return request<GuestCostsReport>("/admin/guests");
+}
+
+/** What Facebook and Instagram brought in over the period. */
+export function adminMetaReport(days: "7" | "30" | "90" | "365" | "all"): Promise<ApiResult<MetaReport>> {
+  return request<MetaReport>(`/admin/meta?days=${days}`);
+}
+
+/** Site visits of the last 30 days, by address (guests and accounts). */
+export function adminSiteVisitors(): Promise<ApiResult<VisitorsReport>> {
+  return request<VisitorsReport>("/admin/guests?view=visitors");
 }
 
 export function adminFilesReport(options: { days: number | "all"; thumbnails: boolean; hideStaff?: boolean }): Promise<ApiResult<FilesReport>> {

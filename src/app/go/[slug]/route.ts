@@ -18,7 +18,8 @@ type LinkRow = {
 /**
  * A short campaign link (/go/<slug>, admin Campaign links): counts the click and redirects to its
  * page with the UTM tags, where the browser records them like any other tagged visit. Ad click ids
- * on the short link (a gclid or fbclid added by the ad platform) are passed through. Unknown or
+ * on the short link (a gclid or fbclid added by the ad platform) are passed through, and so are
+ * utm_content, utm_term and utm_id when the link doesn't set them. Unknown or
  * archived links go to the homepage.
  */
 export async function GET(request: Request, { params }: Params) {
@@ -45,7 +46,9 @@ export async function GET(request: Request, { params }: Params) {
   target.searchParams.set("utm_campaign", row.utm_campaign);
   if (row.utm_content) target.searchParams.set("utm_content", row.utm_content);
   for (const [k, v] of incoming.searchParams) {
-    if (!target.searchParams.has(k) && /^(gclid|gbraid|wbraid|fbclid|ttclid|msclkid|epik|li_fat_id|twclid|sccid|ref)$/.test(k)) {
+    // Ad click ids, plus the ad-level tags an ad platform fills in (ad set, ad name, campaign id)
+    // when the link itself doesn't set them.
+    if (!target.searchParams.has(k) && /^(gclid|gbraid|wbraid|fbclid|ttclid|msclkid|epik|li_fat_id|twclid|sccid|ref|utm_content|utm_term|utm_id)$/.test(k)) {
       target.searchParams.set(k, v.slice(0, 200));
     }
   }

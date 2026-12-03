@@ -21,6 +21,8 @@ import { CustomerHistoryTab } from "@/components/v2/admin/customers/CustomerHist
 import { CustomerAlbumsTab } from "@/components/v2/admin/customers/CustomerAlbumsTab";
 import { customerName, customerStatus, useActions } from "@/components/v2/admin/customers/shared";
 import { SavedNote } from "@/components/v2/admin/customers/SavedNote";
+import { countryName, flag, ipLabel, MapPoint, placeLabel } from "@/components/v2/admin/location";
+import { CHANNEL_LABELS, type Channel } from "@/lib/marketing/channel";
 import { cn } from "@/lib/cn";
 
 type TabId = "overview" | "history" | "albums" | "wallet" | "access" | "account";
@@ -147,6 +149,58 @@ function CostSection({ user }: { user: AdminUser }) {
   );
 }
 
+const DEVICE_LABEL = { mobile: "Phone", tablet: "Tablet", desktop: "Computer" } as const;
+
+/** Last known address and rough location, and where the account was first seen (site visits). */
+function LocationSection({ user }: { user: AdminUser }) {
+  const loc = user.location;
+  if (loc === undefined) return null;
+  const place = (p: { city: string | null; region: string | null; country: string | null }) => {
+    const label = placeLabel(p);
+    return label ? `${flag(p.country)} ${label}`.trim() : "Unknown location";
+  };
+  return (
+    <section aria-labelledby="customer-location">
+      <h3 id="customer-location" className="mb-1 text-sm font-semibold text-v2-ink">
+        Location
+      </h3>
+      {loc === null ? (
+        <p className="text-sm text-v2-muted">No visit recorded yet. It appears the next time they open the site.</p>
+      ) : (
+        <DefinitionList
+          items={[
+            {
+              label: "Last known location",
+              value: place(loc.last),
+              note: `Seen ${relativeTime(loc.last.at)}${loc.last.device ? ` on a ${DEVICE_LABEL[loc.last.device].toLowerCase()}` : ""}`,
+            },
+            { label: "Last IP address", value: <span className="font-mono text-xs">{ipLabel(loc.last.ip)}</span> },
+            ...(loc.last.postal ? [{ label: "Postal code", value: loc.last.postal }] : []),
+            {
+              label: "Approximate point",
+              note: "From the address, usually right to the city, not the street",
+              value: <MapPoint latitude={loc.last.latitude} longitude={loc.last.longitude} />,
+            },
+            {
+              label: "First seen from",
+              value: place(loc.first),
+              note: `${shortDate(loc.first.at)} · ${ipLabel(loc.first.ip)}${
+                loc.first.country && loc.first.country !== loc.last.country ? ` · was in ${countryName(loc.first.country)}` : ""
+              }`,
+            },
+            {
+              label: "First arrived from",
+              value: [loc.first.source ?? "(direct)", loc.first.campaign].filter(Boolean).join(" · "),
+              note: loc.first.channel && loc.first.channel in CHANNEL_LABELS ? CHANNEL_LABELS[loc.first.channel as Channel] : "Direct / unknown",
+            },
+            { label: "Visits recorded", value: count(loc.visits), note: "Browser sessions while signed in, last 12 months" },
+          ]}
+        />
+      )}
+    </section>
+  );
+}
+
 function OverviewTab({ user, canManageOrders }: { user: AdminUser; canManageOrders: boolean }) {
   const [orders, setOrders] = useState<AdminUserOrderSummary[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -191,6 +245,8 @@ function OverviewTab({ user, canManageOrders }: { user: AdminUser; canManageOrde
           { label: "Wallet balance", value: money(user.creditsBalanceCents), note: "Unspent credit, applied at checkout" },
         ]}
       />
+
+      <LocationSection user={user} />
 
       <CostSection user={user} />
 

@@ -98,7 +98,17 @@ export default function TermsPage() {
             free use costs us, to see where visitors come from, and to spot and stop abuse. Only our own
             staff can see it, and we don’t share or sell it. After 12 months we delete the address and
             location automatically, keeping only what each page cost and when, or sooner if you ask (see
-            “Deleting your information”). We don’t record this for things you do while signed in.
+            “Deleting your information”).
+          </p>
+          <p>
+            <strong>Your visits.</strong> Once each time you open the site in a browser, and again when you sign
+            in, we record your IP address (only the first half for IPv6), the same approximate location, whether
+            you are on a phone, tablet or computer, the page you arrived on, and where you came from (for
+            example an ad, a search engine, a link a friend shared or the site that linked to us). If you have an
+            account, we link the visit to it, so our staff can see your last known address and location. We use
+            this to understand which places and campaigns bring people to Colorful Memories. Only our own staff
+            can see it, and we don’t share or sell it. Visits are deleted automatically after 12 months, or
+            with your account.
           </p>
           <p>
             <strong>What running your account costs.</strong> We add up what your account costs us to run,

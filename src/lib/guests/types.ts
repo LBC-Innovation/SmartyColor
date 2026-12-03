@@ -43,3 +43,66 @@ export type GuestCall = {
   region: string | null;
   city: string | null;
 };
+
+/** Phone, tablet or computer, from the browser's user agent. */
+export type VisitDevice = "mobile" | "tablet" | "desktop";
+
+/** One address's site visits (guest or signed in), from migration 0059's site_visits. */
+export type VisitorRow = {
+  ip: string;
+  visits: number;
+  /** Visits made without being signed in. */
+  guestVisits: number;
+  firstAt: string;
+  lastAt: string;
+  country: string | null;
+  region: string | null;
+  city: string | null;
+  postal: string | null;
+  latitude: number | null;
+  longitude: number | null;
+  device: VisitDevice | null;
+  /** How the address first arrived in the period: channel id (see CHANNELS), source and campaign. */
+  channel: string | null;
+  source: string | null;
+  campaign: string | null;
+  landingPath: string | null;
+  referrer: string | null;
+  /** The account most recently seen on this address, ever. Null when it never signed in. */
+  accountId: string | null;
+};
+
+export type VisitorsReport = {
+  /** False until migration 0059 is applied. */
+  tracking: boolean;
+  /** The last 30 days, by address, newest first. */
+  visitors: VisitorRow[];
+  /** The last 30 UTC days, oldest first, zero-filled. */
+  daily: Array<{ date: string; visits: number; visitors: number; guestVisits: number }>;
+};
+
+/** Where an account was first seen and last seen, from its site visits. */
+export type UserLocation = {
+  visits: number;
+  first: {
+    at: string;
+    ip: string;
+    country: string | null;
+    region: string | null;
+    city: string | null;
+    channel: string | null;
+    source: string | null;
+    campaign: string | null;
+  };
+  last: {
+    at: string;
+    ip: string;
+    country: string | null;
+    region: string | null;
+    city: string | null;
+    postal: string | null;
+    latitude: number | null;
+    longitude: number | null;
+    device: VisitDevice | null;
+  };
+};
