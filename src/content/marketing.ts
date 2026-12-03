@@ -776,6 +776,17 @@ export const OFFER_BAR = {
 export const HOLIDAY_LINE = "Place your book order by {date} for Christmas.";
 export const HOLIDAY_CHECKOUT_NOTE = "Delivery dates for your address are shown at checkout before you pay.";
 
+/**
+ * Christmas 2026 shipping notices (see src/lib/marketing/christmas.ts): a slim banner on the home
+ * page, gift page and gallery, and a warning on the order's price card when the chosen speed's latest
+ * delivery date is Dec 24 or later. Both stop on Dec 25; remove them after that.
+ */
+export const CHRISTMAS_SHIPPING = {
+  banner: "Ordering for Christmas? Make sure to check the estimated arrival dates!",
+  lateWarning: "Your order may not arrive before Christmas!",
+  dismiss: "Close Christmas banner",
+};
+
 /** Homepage toast at the bottom of the screen. Shown only while the Christmas order-by date is set. */
 export const HOLIDAY_BLOCK = {
   title: "Giving a book for Christmas?",

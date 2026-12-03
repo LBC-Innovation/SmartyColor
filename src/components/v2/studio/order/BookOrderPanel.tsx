@@ -33,6 +33,8 @@ import { formatCredits } from "@/lib/credits/money";
 import { formatDeliveryRange } from "@/lib/orders/deliveryEstimate";
 import { fillCopy, numberValues } from "@/lib/marketing/copy";
 import { holidayOrderBy } from "@/lib/marketing/holiday";
+import { mayMissChristmas } from "@/lib/marketing/christmas";
+import { ChristmasLateWarning } from "@/components/v2/marketing/HolidayBanner";
 import { requestMigrationAfterSignup } from "@/lib/marketing/savePrompt";
 import { useMarketingNumbers } from "@/lib/marketing/useMarketingNumbers";
 import { GIFT_NOTE_MAX_CHARS } from "@/lib/orders/giftNote";
@@ -819,6 +821,13 @@ export function BookOrderPanel({ order, withoutPage, leftOut, openRow, onOpenRow
           ) : (
             <p className="text-sm text-v2-muted">Choose a format to see your price.</p>
           )}
+          {/* Christmas 2026: the chosen speed's latest date is Dec 24 or later (off from Dec 25). */}
+          {!order.isDigital &&
+          order.shippingChosen &&
+          !order.quoteLoading &&
+          mayMissChristmas(order.deliveryEstimate?.max ?? order.deliveryEstimate?.min) ? (
+            <ChristmasLateWarning className="mt-3" />
+          ) : null}
           {!order.isDigital && order.shippingChosen && order.deliveryEstimate && formatDeliveryRange(order.deliveryEstimate) ? (
             <p className="mt-2 flex items-center gap-1.5 text-sm text-v2-ink">
               <Truck className="h-4 w-4 shrink-0 text-v2-primary" aria-hidden />
