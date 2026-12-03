@@ -5,7 +5,7 @@ import { fasterShippingChoices, fasterShippingPrompt, scrollToShippingSpeeds, sh
 import Link from "next/link";
 import { useId, useRef, useState, type ReactNode } from "react";
 import { CreditPaymentLines } from "@/components/v2/studio/order/CreditPaymentLines";
-import { AlertCircle, BookOpen, Check, ChevronDown, Gift, ImageOff, LayoutGrid, Loader2, Palette, Truck } from "lucide-react";
+import { AlertCircle, BookOpen, Check, ChevronDown, Gift, ImageOff, LayoutGrid, LifeBuoy, Loader2, Palette, Truck } from "lucide-react";
 import { PackagePriceSummary } from "@/components/v2/book-packages/PackagePriceSummary";
 import { SwitchBindingModal } from "@/components/v2/book-packages/SwitchBindingModal";
 import { BOOK_PACKAGES } from "@/content/marketing";
@@ -23,6 +23,7 @@ import { BookShippingAddressForm } from "@/components/v2/book-order/BookShipping
 import { BookAddressSuggestion } from "@/components/v2/book-order/BookAddressSuggestion";
 import { hasOriginalPhotos } from "@/components/v2/book-order/useCoverSources";
 import { V2Modal } from "@/components/v2/ui/V2Modal";
+import { V2ContactHelpModal } from "@/components/v2/home/V2ContactHelpModal";
 import { isAutomaticAlbumName } from "@/components/v2/studio/albumNames";
 import type { BookOrder } from "@/components/v2/studio/order/useBookOrder";
 import { GIFT_NOTE_PLACEHOLDER, GUEST_GATES, PRICE_LINE } from "@/content/marketing";
@@ -42,7 +43,7 @@ import type { BookWizardPhotoPage } from "@/lib/print/bookWizardTypes";
 import type { PageFit } from "@/lib/print/pageLayout";
 import { STUDIO_PATH } from "@/lib/v2/guestSession";
 
-export type OrderRow = "format" | "pages" | "cover" | "ship";
+export type OrderRow = "format" | "pages" | "back" | "cover" | "ship";
 
 type Props = {
   order: BookOrder;
@@ -111,7 +112,7 @@ function Row({
           onClick={onToggle}
         >
           <span className="w-4 shrink-0 text-xs font-bold tabular-nums text-v2-muted">{number}</span>
-          <span className="w-16 shrink-0 text-sm font-semibold text-v2-ink">{label}</span>
+          <span className="w-20 shrink-0 text-sm font-semibold text-v2-ink">{label}</span>
           <span className="min-w-0 flex-1 truncate text-sm text-v2-muted">{summary}</span>
           <StatusMark state={state} />
           <ChevronDown className={cn("h-4 w-4 shrink-0 text-v2-muted transition-transform", open && "rotate-180")} aria-hidden />
@@ -138,7 +139,7 @@ type StepState = "done" | "warn" | "todo";
 /** "Paperback · 24 pages · blank backs": the pages the customer sees, and how they print. */
 export function formatSummary(order: BookOrder): string {
   return `${order.binding.shortLabel} · ${order.plan.frontCount} ${order.plan.frontCount === 1 ? "page" : "pages"}${
-    order.blankBacks ? (order.linedBacks ? " · lined backs" : " · blank backs") : ""
+    !order.backsChosen || order.isDigital ? "" : order.blankBacks ? (order.linedBacks ? " · lined backs" : " · blank backs") : " · both sides"
   }`;
 }
 
@@ -155,9 +156,10 @@ export function bookSteps(order: BookOrder): { row: OrderRow; label: string; sta
       : "done";
   const steps: { row: OrderRow; label: string; state: StepState }[] = [
     { row: "format", label: "Format", state: format },
-    { row: "pages", label: "Pages", state: pages },
+    { row: "pages", label: "Page front", state: pages },
   ];
-  // A guest sees the first two; the cover and address come after the free account.
+  if (printed) steps.push({ row: "back", label: "Page back", state: order.formatChosen && order.backsChosen ? "done" : "todo" });
+  // A guest sees the page steps; the cover and address come after the free account.
   if (printed && order.signedIn) {
     const cover: StepState =
       !order.formatChosen || !order.coverReady ? "todo" : coverTitleNeedsLook(order) ? "warn" : "done";
@@ -179,6 +181,7 @@ export function confirmBlocker(order: BookOrder): string | null {
   if (order.contentCount === 0) return "Make at least one coloring page first.";
   if (!order.formatChosen) return "Choose a book format.";
   if (!order.pageFitChosen) return "Choose how pictures sit on the page.";
+  if (!order.isDigital && !order.backsChosen) return "Choose what goes on the back of each page.";
   if (!order.isDigital && !order.coverReady)
     return order.coverChoices.title ? "Choose a picture for your cover." : "Choose a title and picture for your cover.";
   if (order.pagesStillDrawing > 0)
@@ -271,8 +274,18 @@ export function BookOrderPanel({ order, withoutPage, leftOut, openRow, onOpenRow
     }
   }
 
-  /** After the Pages step: the cover for a printed book (signed in), otherwise the total. */
+  /** After the Page front step: the Page back for a printed book until it's chosen, then on past it. */
   function advancePastPages(digital: boolean) {
+    if (!digital && !order.backsChosen) {
+      onOpenRow("back");
+      scrollToAnchor(`${idBase}-back`);
+    } else {
+      advancePastBacks(digital);
+    }
+  }
+
+  /** After the Page back step: the cover for a printed book (signed in), otherwise the total. */
+  function advancePastBacks(digital: boolean) {
     if (!digital && order.signedIn) {
       onOpenRow("cover");
       scrollToAnchor(`${idBase}-cover`);
@@ -432,14 +445,13 @@ export function BookOrderPanel({ order, withoutPage, leftOut, openRow, onOpenRow
           includedNote={pkgCode ? BOOK_PACKAGES.orderIncludedNote : undefined}
           packageIncluded={pkgCode != null}
         />
-        {order.formatChosen && order.isDigital ? null : <BlankBacksOption order={order} className="mt-3 rounded-xl border border-gray-200 bg-v2-bg-subtle/60 p-3" />}
         {examplePrice ? <p className="mt-3 text-xs text-v2-muted">{examplePrice}</p> : null}
       </Row>
 
       <Row
         id={`${idBase}-pages`}
         number={2}
-        label="Pages"
+        label="Page front"
         summary={`${order.contentCount} ${order.contentCount === 1 ? "page" : "pages"} · ${
           !order.pageFitChosen ? "choose a fit" : order.pageFit === "full" ? "edge to edge" : "framed"
         }`}
@@ -462,7 +474,7 @@ export function BookOrderPanel({ order, withoutPage, leftOut, openRow, onOpenRow
           <p>
             {order.contentCount} coloring {order.contentCount === 1 ? "page" : "pages"} in the same order as your album
             {order.giftNotePage ? ", plus your gift note on page 1" : ""}.
-            {order.blankBacks ? ` Each one prints on its own sheet with a ${order.linedBacks ? "lined" : "blank"} back.` : ""}
+            {order.backsChosen && order.blankBacks ? ` Each one prints on its own sheet with a ${order.linedBacks ? "lined" : "blank"} back.` : ""}
           </p>
           {fit.tooMany ? (
             <p className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-amber-900" role="alert">
@@ -504,11 +516,26 @@ export function BookOrderPanel({ order, withoutPage, leftOut, openRow, onOpenRow
         </div>
       </Row>
 
+      {printed ? (
+        <Row
+          id={`${idBase}-back`}
+          number={3}
+          label="Page back"
+          summary={!order.backsChosen ? "Choose the backs" : order.blankBacksChoice ? (order.linedBacks ? "Lined backs" : "Blank backs") : "Printed on both sides"}
+          state={stateOf("back")}
+          open={order.formatChosen && openRow === "back"}
+          onToggle={() => toggle("back")}
+          disabled={!order.formatChosen}
+        >
+          <BlankBacksOption order={order} onChosen={() => advancePastBacks(false)} />
+        </Row>
+      ) : null}
+
       {printed && order.signedIn ? (
         <>
           <Row
             id={`${idBase}-cover`}
-            number={3}
+            number={4}
             label="Cover"
             summary={order.coverReady && coverTitleIsAutomatic ? "Check your cover title" : coverSummary}
             state={stateOf("cover")}
@@ -646,7 +673,7 @@ export function BookOrderPanel({ order, withoutPage, leftOut, openRow, onOpenRow
 
           <Row
             id={`${idBase}-ship`}
-            number={4}
+            number={5}
             label="Ship to"
             summary={shipSummary}
             state={stateOf("ship")}
@@ -1017,18 +1044,29 @@ export function ConfirmButton({
   onConfirm: () => void;
   className?: string;
 }) {
+  const [helpOpen, setHelpOpen] = useState(false);
   return (
     <div className={className}>
       <button type="button" className="v2-btn-primary min-h-12 w-full text-base" disabled={blocker != null} onClick={onConfirm}>
         Review and order
       </button>
+      {/* What's still missing is read out, but the steps above already show it on screen. */}
       {blocker ? (
-        <p className="mt-1.5 text-center text-xs text-v2-muted" role="status">
+        <p className="sr-only" role="status">
           {blocker}
         </p>
       ) : order.shortfallCents > 0 && (order.balanceCents ?? 0) > 0 ? (
         <p className="mt-1.5 text-center text-xs text-v2-muted">You&apos;ll pay the remaining {formatCredits(order.shortfallCents)} at checkout.</p>
       ) : null}
+      <button
+        type="button"
+        className="mx-auto mt-1 flex min-h-11 items-center gap-1.5 px-3 text-sm font-semibold text-v2-link underline-offset-2 hover:underline"
+        onClick={() => setHelpOpen(true)}
+      >
+        <LifeBuoy className="h-4 w-4" aria-hidden />
+        Reach out for support
+      </button>
+      {helpOpen ? <V2ContactHelpModal onClose={() => setHelpOpen(false)} /> : null}
     </div>
   );
 }
