@@ -84,7 +84,8 @@ const COLLAGE_TILES: Record<number, string[]> = {
 };
 
 /** A small collage of the album's photos, or a soft placeholder for an empty album. */
-function AlbumCollage({ urls, shared }: { urls: string[]; shared: boolean }) {
+/** `ordered` moves the corner badges below the "Ordered" bar along the top. */
+function AlbumCollage({ urls, shared, ordered }: { urls: string[]; shared: boolean; ordered: boolean }) {
   const shown = urls.slice(0, 4);
   return (
     <div className="relative aspect-[4/3] w-full overflow-hidden bg-v2-primary-light">
@@ -108,7 +109,7 @@ function AlbumCollage({ urls, shared }: { urls: string[]; shared: boolean }) {
         </span>
       )}
       {shared ? (
-        <span className="absolute left-2 top-2 inline-flex items-center gap-1 rounded-full bg-white/90 px-2 py-0.5 text-[11px] font-semibold text-v2-navy shadow-sm">
+        <span className={`absolute left-2 ${ordered ? "top-12" : "top-2"} inline-flex items-center gap-1 rounded-full bg-white/90 px-2 py-0.5 text-[11px] font-semibold text-v2-navy shadow-sm`}>
           <Users className="h-3 w-3" aria-hidden />
           Shared
         </span>
@@ -211,10 +212,10 @@ function ContactHelpAction() {
 }
 
 /**
- * "Ordered" on an album card: a full-width bar along the bottom of the collage, linking to the
+ * "Ordered" on an album card: a full-width bar along the top of the collage, linking to the
  * album's orders, while the rest of the card still opens the album. It sits beside the card's link
  * (links can't nest), in a layer matching the collage (inside the card's 1px border) so it lands on
- * the picture's bottom edge.
+ * the picture's top edge.
  */
 function OrderedChip({ projectId, name }: { projectId: string; name: string }) {
   return (
@@ -223,7 +224,7 @@ function OrderedChip({ projectId, name }: { projectId: string; name: string }) {
         href={albumOrdersHref(projectId)}
         aria-label={`See orders from “${name}”`}
         title="See this album's orders"
-        className="pointer-events-auto absolute inset-x-0 bottom-0 flex min-h-10 items-center justify-center gap-1.5 bg-emerald-600/95 px-3 text-xs font-semibold text-white backdrop-blur-sm transition hover:bg-emerald-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-white sm:text-sm"
+        className="pointer-events-auto absolute inset-x-0 top-0 flex min-h-10 rounded-t-[11px] lg:rounded-t-[15px] items-center justify-center gap-1.5 bg-emerald-600/95 px-3 text-xs font-semibold text-white backdrop-blur-sm transition hover:bg-emerald-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-white sm:text-sm"
       >
         <CircleCheck className="h-4 w-4 shrink-0" aria-hidden />
         Ordered
@@ -237,7 +238,18 @@ function OrderedChip({ projectId, name }: { projectId: string; name: string }) {
  * Delete (or leave, for an album shared with you) on an album card. Always shown on touch screens;
  * with a mouse it appears when the card is hovered or the button has keyboard focus.
  */
-function RemoveAlbumButton({ name, shared, onClick }: { name: string; shared: boolean; onClick: () => void }) {
+function RemoveAlbumButton({
+  name,
+  shared,
+  belowBar,
+  onClick,
+}: {
+  name: string;
+  shared: boolean;
+  /** The card has the "Ordered" bar along its top: sit just under it. */
+  belowBar: boolean;
+  onClick: () => void;
+}) {
   const Icon = shared ? LogOut : Trash2;
   const label = shared ? `Leave “${name}”` : `Delete “${name}”`;
   return (
@@ -246,7 +258,7 @@ function RemoveAlbumButton({ name, shared, onClick }: { name: string; shared: bo
       onClick={onClick}
       aria-label={label}
       title={shared ? "Leave album" : "Delete album"}
-      className="absolute right-2 top-2 z-10 flex h-9 w-9 items-center justify-center rounded-full bg-white/95 text-v2-muted shadow-sm ring-1 ring-black/5 transition hover:bg-white hover:text-red-600 focus-visible:opacity-100 pointer-fine:opacity-0 pointer-fine:group-hover/album:opacity-100 pointer-fine:group-focus-within/album:opacity-100"
+      className={`absolute right-2 ${belowBar ? "top-12" : "top-2"} z-10 flex h-9 w-9 items-center justify-center rounded-full bg-white/95 text-v2-muted shadow-sm ring-1 ring-black/5 transition hover:bg-white hover:text-red-600 focus-visible:opacity-100 pointer-fine:opacity-0 pointer-fine:group-hover/album:opacity-100 pointer-fine:group-focus-within/album:opacity-100`}
     >
       <Icon className="h-4 w-4" aria-hidden />
     </button>
@@ -481,7 +493,11 @@ export function V2HomeStudio() {
                         href={albumHref(project.id)}
                         className="v2-panel group flex h-full flex-col overflow-hidden transition hover:border-v2-primary/40 hover:shadow-md"
                       >
-                        <AlbumCollage urls={project.previewUrls ?? []} shared={project.role === "contributor"} />
+                        <AlbumCollage
+                          urls={project.previewUrls ?? []}
+                          shared={project.role === "contributor"}
+                          ordered={ordered}
+                        />
                         <span className="min-w-0 px-3 py-2.5">
                           <span className="block truncate font-semibold text-v2-ink" title={project.name}>
                             {project.name}
@@ -496,6 +512,7 @@ export function V2HomeStudio() {
                       {ordered ? <OrderedChip projectId={project.id} name={project.name} /> : null}
                       {canRemove ? (
                         <RemoveAlbumButton
+                          belowBar={ordered}
                           name={project.name}
                           shared={project.role === "contributor"}
                           onClick={() => {
