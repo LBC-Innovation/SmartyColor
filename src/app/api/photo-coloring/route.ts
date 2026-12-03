@@ -10,7 +10,7 @@ import { requireAuthRequest } from "@/lib/auth/routeHelpers";
 import { toPublicErrorMessage } from "@/lib/security/publicError";
 import { checkGuestUsage, guestLimitResponse } from "@/server/guestUsageGuard";
 import { photoDataUrlById, revisionDataUrlById } from "@/server/libraryImages";
-import { withVisionFeature, withVisionUser } from "@/lib/visionCost/context";
+import { withVisionAlbum, withVisionFeature, withVisionUser } from "@/lib/visionCost/context";
 import { SEEK_COST_FEATURE, type SeekCheck, type SeekItemWithImage } from "@/lib/seek/types";
 import { getSeekItemsWithImagesAtPaths } from "@/server/seekItemsService";
 import {
@@ -379,7 +379,9 @@ async function handleLibraryModeForUser(
           seekStartedAt: startedAt,
         });
   // Everything the game costs (the page, a redraw, the check) is tagged so a book's AI cost can be measured.
-  const sheet = seekAlbum ? await withVisionFeature(SEEK_COST_FEATURE, record.projectId, draw) : await draw();
+  const sheet = seekAlbum
+    ? await withVisionFeature(SEEK_COST_FEATURE, record.projectId, draw)
+    : await withVisionAlbum(record.projectId, draw);
 
   timer.mark("model");
 

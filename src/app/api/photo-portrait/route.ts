@@ -18,7 +18,7 @@ import {
   type ReframeTarget,
 } from "@/lib/session/photoTypes";
 import { checkGuestUsage, guestLimitResponse } from "@/server/guestUsageGuard";
-import { withVisionUser } from "@/lib/visionCost/context";
+import { withVisionAlbum, withVisionUser } from "@/lib/visionCost/context";
 import { startRequestTimer, type RequestTimer } from "@/server/requestTiming";
 import { bytesToDataUrl, photoDataUrlById } from "@/server/libraryImages";
 import { addRevisionFromBytes } from "@/server/libraryService";
@@ -147,11 +147,14 @@ async function handleLibraryPhotoForUser(userId: string, photoId: string, target
     );
   }
 
-  const portrait = await createColoringAI().photoToPortrait({
-    photoDataUrl: dataUrl,
-    image: record.width && record.height ? { width: record.width, height: record.height } : undefined,
-    target,
-  });
+  // Tagged with the album so a book's AI cost can be measured.
+  const portrait = await withVisionAlbum(record.projectId, () =>
+    createColoringAI().photoToPortrait({
+      photoDataUrl: dataUrl,
+      image: record.width && record.height ? { width: record.width, height: record.height } : undefined,
+      target,
+    }),
+  );
 
   timer.mark("model");
 
