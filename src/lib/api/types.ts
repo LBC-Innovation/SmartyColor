@@ -21,6 +21,11 @@ export interface User {
   planTier: string;
   /** Promo wallet balance in USD cents. */
   creditsBalanceCents: number;
+  /**
+   * What is left of the sign-up gift and when the rest is taken back (midnight US Eastern), while
+   * some of it is still unused; otherwise absent.
+   */
+  welcomeGift?: { unusedCents: number; expiresAt: string; pages: number | null } | null;
   /** Product lines this account can open. */
   features: FeatureAccess;
   /** How this account can sign in: "email" (password) and/or "google", "facebook". */

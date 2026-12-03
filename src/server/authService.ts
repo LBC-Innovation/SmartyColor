@@ -2,6 +2,8 @@ import type { User, ApiResult } from "@/lib/api/types";
 import type { AuthUser } from "@/lib/auth/authenticate";
 import { clientOrigin } from "@/lib/auth/clientOrigin";
 import { getSupabaseAdmin, getSupabaseAuth } from "@/lib/supabase/service";
+import { getWelcomeGift } from "@/server/welcomeGiftService";
+import { after } from "next/server";
 
 function log(level: string, message: string, ctx: Record<string, unknown> = {}) {
   console.log(JSON.stringify({ level, message, ...ctx }));
@@ -139,8 +141,7 @@ export async function getMe(authUser: AuthUser): Promise<ApiResult<User>> {
     return { data: null, error: { message: "Profile not found" } };
   }
 
-  return {
-    data: profileToUser(authUser, profile as Parameters<typeof profileToUser>[1]),
-    error: null,
-  };
+  const user = profileToUser(authUser, profile as Parameters<typeof profileToUser>[1]);
+  user.welcomeGift = await getWelcomeGift(authUser.id, authUser.email, after);
+  return { data: user, error: null };
 }

@@ -1,3 +1,5 @@
+import { WELCOME_CREDIT_DAYS } from "@/lib/credits/types";
+
 /**
  * Every word on the marketing pages lives here, so it can be changed without touching components.
  *
@@ -7,7 +9,8 @@
  *
  *   {price}     Price of the reference printed book, shipping included (e.g. "$14.37")
  *   {pdfPrice}  Price of the print-at-home PDF of a whole book
- *   {freeSheets} The sign-up gift as free sheets (e.g. "20 free coloring pages"), set on /admin/pricing
+ *   {freeSheets} The sign-up gift as free sheets (e.g. "20 free coloring pages"), set on /admin/pricing.
+ *                Wherever the gift is promised, say it must be used within WELCOME_CREDIT_DAYS days.
  *   {freePages}  The same, short (e.g. "20 free pages"), for buttons
  *   {date}      The Christmas order-by date (e.g. "December 7"). Only exists while the owner sets
  *               NEXT_PUBLIC_HOLIDAY_ORDER_BY and the date is still ahead.
@@ -765,7 +768,7 @@ export const HERO_PRICE_TAG = {
  * partners page, while the Christmas banner shows, and for signed-in visitors. `short` is for phones.
  */
 export const OFFER_BAR = {
-  text: "Sign up free and get {freeSheets}",
+  text: `Sign up free and get {freeSheets} to use within ${WELCOME_CREDIT_DAYS} days`,
   short: "Sign up for {freePages}",
 };
 
@@ -785,6 +788,19 @@ export const CHRISTMAS_SHIPPING = {
   banner: "Ordering for Christmas? Make sure to check the estimated arrival dates!",
   lateWarning: "Your order may not arrive before Christmas!",
   dismiss: "Close Christmas banner",
+};
+
+/**
+ * The sign-up gift for a signed-in account while some is left: a bar at the top of every app page
+ * (until closed) and a block on the Account page. {date} is the last day it can be used.
+ */
+export const WELCOME_GIFT = {
+  banner: "Welcome to Colorful Memories! Remember to use your free credits by {date}, before they expire.",
+  dismiss: "Close welcome message",
+  walletTitle: "Your free welcome credits",
+  walletLeft: "{left} left[[ ({freePages})]]",
+  walletBody:
+    "Use them for new coloring pages and books through {date}. After that date your free welcome credits can no longer be used, and whatever is left is removed from your wallet. Money you add yourself never expires.",
 };
 
 /** Homepage toast at the bottom of the screen. Shown only while the Christmas order-by date is set. */
@@ -1401,7 +1417,7 @@ export const PRODUCTS = {
         "Exact price shown before you pay",
       ],
       cta: PRIMARY_CTA,
-      note: "Sign up and get {freeSheets} to start.",
+      note: `Sign up and get {freeSheets} to use within ${WELCOME_CREDIT_DAYS} days.`,
       featured: true,
       badge: "Best for gifts",
       visual: "book",
@@ -1465,7 +1481,7 @@ export const FAQ: { title: string; items: (FaqEntry & { id: string })[] } = {
     {
       id: "cost",
       q: "What does it cost to make pages?",
-      a: "Trying a page without an account is free, up to a daily limit. With an account, each new page uses [[{pagePrice} of ]]your wallet balance[[, and signing up gives you {freeSheets} to start]]. You see the exact price of a book before you pay.",
+      a: `Trying a page without an account is free, up to a daily limit. With an account, each new page uses [[{pagePrice} of ]]your wallet balance[[, and signing up gives you {freeSheets} to use within ${WELCOME_CREDIT_DAYS} days]]. You see the exact price of a book before you pay.`,
     },
     {
       id: "photos",
@@ -1537,7 +1553,7 @@ export const FAQ: { title: string; items: (FaqEntry & { id: string })[] } = {
 export const FINAL_CTA = {
   title: "Start with one free coloring page",
   body: "Pick a photo from your camera roll. You'll have a page ready to print and color.",
-  creditBadge: "Sign up free and get {freeSheets}",
+  creditBadge: `Sign up free and get {freeSheets} to use within ${WELCOME_CREDIT_DAYS} days`,
   cta: PRIMARY_CTA,
   points: ["Free to try, no account", "Exact price before you pay", "Printed to order and shipped"],
   signIn: "Already have an account? Sign in",
@@ -1577,7 +1593,7 @@ export const FOOTER: {
 
 /** Inline card under a guest's first coloring page (and again after the third). */
 export const SAVE_PROMPT = {
-  title: "Save this page and get {freeSheets}.",
+  title: `Save this page and get {freeSheets} to use within ${WELCOME_CREDIT_DAYS} days.`,
   /** Used when there is no sign-up credit. */
   titleNoCredit: "Save this page to your free account.",
   body: "A free account keeps your pages safe and lets you start a book.",
@@ -1614,7 +1630,7 @@ export const UPSELL = {
 };
 
 /** Shown wherever a guest is asked to make an account. "{freeSheets}" is the sign-up gift. */
-export const ACCOUNT_CREDIT_LINE = "You'll get {freeSheets} to start";
+export const ACCOUNT_CREDIT_LINE = `You'll get {freeSheets} to use within ${WELCOME_CREDIT_DAYS} days`;
 
 /** What a guest sees on pages that need an account. */
 export const GUEST_GATES = {

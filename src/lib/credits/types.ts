@@ -52,6 +52,11 @@ export type FriendInvite = {
 };
 
 export const MAX_WELCOME_CREDIT_CENTS = 500_00;
+/**
+ * Days a new account has to use its sign-up gift before the unused part is taken back. Matches
+ * promo_settings.welcome_credit_days (migration 0060); change both together.
+ */
+export const WELCOME_CREDIT_DAYS = 30;
 /** Most free sheets the sign-up gift can be set to (matches the database check). */
 export const MAX_WELCOME_FREE_SHEETS = 1000;
 

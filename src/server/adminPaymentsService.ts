@@ -35,11 +35,12 @@ export const FUNDING_REASONS = new Set([
   "stripe_purchase",
   "admin_grant",
   "welcome_credit",
+  "welcome_credit_expired",
   "referral_credit",
   "card_refund",
   "card_refund_reversal",
 ]);
-const GRANT_REASONS = new Set(["admin_grant", "welcome_credit", "referral_credit"]);
+const GRANT_REASONS = new Set(["admin_grant", "welcome_credit", "welcome_credit_expired", "referral_credit"]);
 const USAGE_REASONS = new Set(["sheet_generation", "sheet_edit", "photo_portrait"]);
 const PURCHASE_REASONS = new Set(["order_payment", "digital_book_payment", "book_package"]);
 const REFUND_REASONS = new Set(["order_refund", "usage_refund", "book_package_refund"]);
@@ -293,7 +294,9 @@ export async function listUserPayments(userId: string): Promise<ApiResult<UserPa
         label =
           l.reason === "welcome_credit"
             ? "Sign-up gift"
-            : l.reason === "referral_credit"
+            : l.reason === "welcome_credit_expired"
+              ? "Unused sign-up gift expired"
+              : l.reason === "referral_credit"
               ? "Share with a friend credit"
               : l.delta >= 0
                 ? "Credit added by admin"
