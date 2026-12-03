@@ -1,5 +1,6 @@
 import "server-only";
 import { CONTACT_EMAIL } from "@/content/marketing";
+import { ctaButtonHtml, logoRowHtml, replyNoteRowHtml, withBrand } from "@/server/email/brand";
 import type { OutgoingEmail } from "@/server/email/resend";
 
 function escapeHtml(value: string): string {
@@ -70,7 +71,6 @@ export function orderReopenedEmail(input: OrderReopenedInput): OutgoingEmail {
     }`,
   ];
   const changedMind = "Changed your mind about the book? There's nothing more to do. Your money stays in your wallet balance for whenever you want it.";
-  const follow = `Questions? Reply to this email or write to ${CONTACT_EMAIL}.`;
   const cta = "Edit my book";
 
   const p = (text: string) => `<p style="margin:0 0 12px;">${escapeHtml(text)}</p>`;
@@ -96,8 +96,9 @@ export function orderReopenedEmail(input: OrderReopenedInput): OutgoingEmail {
       <tr>
         <td align="center">
           <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:520px;background:#ffffff;border:1px solid #e5e7eb;border-radius:16px;">
+            ${logoRowHtml()}
             <tr>
-              <td style="padding:32px 32px 8px;">
+              <td style="padding:24px 32px 8px;">
                 <p style="margin:0 0 6px;font-size:12px;letter-spacing:0.08em;text-transform:uppercase;color:#64748b;">Order ${escapeHtml(shortId)}</p>
                 <h1 style="margin:0;font-size:28px;line-height:1.2;font-weight:700;color:#0a101a;">${escapeHtml(heading)}</h1>
               </td>
@@ -125,16 +126,16 @@ export function orderReopenedEmail(input: OrderReopenedInput): OutgoingEmail {
             </tr>
             <tr>
               <td style="padding:8px 32px 8px;">
-                <a href="${escapeHtml(input.editUrl)}" style="display:inline-block;background:#7446f0;color:#ffffff;text-decoration:none;font-weight:600;font-size:16px;padding:13px 24px;border-radius:999px;">${cta}</a>
-                <a href="${escapeHtml(input.orderUrl)}" style="display:inline-block;margin-left:16px;color:#7446f0;text-decoration:none;font-weight:600;font-size:15px;padding:13px 0;">View the order</a>
+                ${ctaButtonHtml(input.editUrl, cta)}
+                <p style="margin:14px 0 0;text-align:center;"><a href="${escapeHtml(input.orderUrl)}" style="color:#7446f0;text-decoration:none;font-weight:600;font-size:15px;">View the order</a></p>
               </td>
             </tr>
             <tr>
-              <td style="padding:12px 32px 32px;font-size:15px;line-height:1.55;color:#475569;">
+              <td style="padding:12px 32px 8px;font-size:15px;line-height:1.55;color:#475569;">
                 ${p(changedMind)}
-                <p style="margin:0;">${escapeHtml(follow)}</p>
               </td>
             </tr>
+            ${replyNoteRowHtml()}
           </table>
           <p style="margin:16px 0 0;font-size:12px;color:#94a3b8;">Colorful Memories · Sent because we reopened your order for changes.</p>
         </td>
@@ -163,7 +164,6 @@ export function orderReopenedEmail(input: OrderReopenedInput): OutgoingEmail {
     `View the order: ${input.orderUrl}`,
     "",
     changedMind,
-    follow,
   ].join("\n");
-  return { to: input.to, subject, html, text, replyTo: CONTACT_EMAIL };
+  return withBrand({ to: input.to, subject, html, text, replyTo: CONTACT_EMAIL });
 }

@@ -1,5 +1,6 @@
 import "server-only";
 import { welcomeGiftLastDay } from "@/lib/credits/welcomeGift";
+import { ctaButtonHtml, logoRowHtml, REPLY_NOTE_TEXT, replyNoteRowHtml, withBrand } from "@/server/email/brand";
 import type { OutgoingEmail } from "@/server/email/resend";
 
 /**
@@ -29,7 +30,6 @@ type Layout = {
 };
 
 function render(l: Layout): OutgoingEmail {
-  const url = escapeHtml(l.cta.url);
   const unsubscribeHtml = l.unsubscribe
     ? ` · <a href="${escapeHtml(l.unsubscribe.page)}" style="color:#94a3b8;">Unsubscribe from reminders</a>`
     : "";
@@ -40,8 +40,9 @@ function render(l: Layout): OutgoingEmail {
       <tr>
         <td align="center">
           <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:520px;background:#ffffff;border:1px solid #e5e7eb;border-radius:16px;">
+            ${logoRowHtml()}
             <tr>
-              <td style="padding:32px 32px 8px;">
+              <td style="padding:24px 32px 8px;">
                 <p style="margin:0 0 6px;font-size:12px;letter-spacing:0.08em;text-transform:uppercase;color:#64748b;">${escapeHtml(l.eyebrow)}</p>
                 <h1 style="margin:0;font-size:26px;line-height:1.25;font-weight:700;color:#0a101a;">${escapeHtml(l.heading)}</h1>
               </td>
@@ -52,10 +53,11 @@ function render(l: Layout): OutgoingEmail {
               </td>
             </tr>
             <tr>
-              <td style="padding:16px 32px 32px;">
-                <a href="${url}" style="display:inline-block;background:#7446f0;color:#ffffff;text-decoration:none;font-weight:600;font-size:16px;padding:13px 24px;border-radius:999px;">${escapeHtml(l.cta.label)}</a>
+              <td style="padding:16px 32px 28px;">
+                ${ctaButtonHtml(l.cta.url, l.cta.label)}
               </td>
             </tr>
+            ${replyNoteRowHtml()}
           </table>
           <p style="margin:16px 0 0;font-size:12px;color:#94a3b8;">Colorful Memories · ${escapeHtml(l.footer)}${unsubscribeHtml}</p>
         </td>
@@ -69,10 +71,12 @@ function render(l: Layout): OutgoingEmail {
     ...l.paragraphs.flatMap((p) => [p, ""]),
     `${l.cta.label}: ${l.cta.url}`,
     "",
+    REPLY_NOTE_TEXT,
+    "",
     `Colorful Memories · ${l.footer}`,
     ...(l.unsubscribe ? [`Unsubscribe from reminders: ${l.unsubscribe.page}`] : []),
   ].join("\n");
-  return {
+  return withBrand({
     to: l.to,
     subject: l.subject,
     html,
@@ -80,7 +84,7 @@ function render(l: Layout): OutgoingEmail {
     ...(l.unsubscribe
       ? { headers: { "List-Unsubscribe": `<${l.unsubscribe.oneClick}>`, "List-Unsubscribe-Post": "List-Unsubscribe=One-Click" } }
       : {}),
-  };
+  });
 }
 
 export function unfinishedBookEmail(input: {

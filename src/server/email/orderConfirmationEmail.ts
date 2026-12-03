@@ -2,9 +2,8 @@ import "server-only";
 import { shippingLevelLabel } from "@/lib/orders/shippingLevels";
 import { CONTACT_EMAIL } from "@/content/marketing";
 import type { OutgoingEmail } from "@/server/email/resend";
-import { EMAIL_LOGO_HEIGHT, EMAIL_LOGO_PNG_BASE64, EMAIL_LOGO_WIDTH } from "@/server/email/brandLogo";
+import { ctaButtonHtml, logoRowHtml, replyNoteRowHtml, withBrand } from "@/server/email/brand";
 
-const LOGO_CID = "cm-logo";
 const COVER_CID = "book-cover";
 
 function escapeHtml(value: string): string {
@@ -132,7 +131,7 @@ export function orderConfirmationEmail(input: OrderConfirmationInput): OutgoingE
   if (input.shippingCents != null) money.push([`Shipping (${shippingLevelLabel(input.shippingLevel)})`, usd(input.shippingCents)]);
   if (input.taxCents != null) money.push(["Sales tax", usd(input.taxCents)]);
   const total = input.totalCents != null ? usd(input.totalCents) : null;
-  const follow = `We'll keep your order page up to date as the printer reports progress. Questions? Reply to this email or write to ${CONTACT_EMAIL}.`;
+  const follow = `We'll keep your order page up to date as the printer reports progress.`;
   const deadline = input.cancelDeadline ? emailDeadline(input.cancelDeadline, safeTimeZone(input.timeZone)) : null;
   const cancelHeading = deadline ? `Cancel by ${deadline} for a full refund` : null;
   const cancelNote = deadline
@@ -141,7 +140,6 @@ export function orderConfirmationEmail(input: OrderConfirmationInput): OutgoingE
   const cta = "View your order";
   const delivery = deliveryRange(input.estimatedDeliveryMin, input.estimatedDeliveryMax);
   const deliveryNote = "This is the printer's estimate, not a guarantee. Tracking appears on your order page once it ships.";
-  const url = escapeHtml(input.orderUrl);
   // Shown at half its pixel size so it stays sharp on high-density screens.
   const cover = input.coverThumb
     ? { width: Math.round(input.coverThumb.width / 2), height: Math.round(input.coverThumb.height / 2) }
@@ -161,11 +159,7 @@ export function orderConfirmationEmail(input: OrderConfirmationInput): OutgoingE
       <tr>
         <td align="center">
           <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:520px;background:#ffffff;border:1px solid #e5e7eb;border-radius:16px;">
-            <tr>
-              <td style="padding:28px 32px 0;">
-                <img src="cid:${LOGO_CID}" width="${EMAIL_LOGO_WIDTH}" height="${EMAIL_LOGO_HEIGHT}" alt="Colorful Memories" style="display:block;border:0;outline:none;text-decoration:none;width:${EMAIL_LOGO_WIDTH}px;max-width:100%;height:auto;">
-              </td>
-            </tr>
+            ${logoRowHtml()}
             <tr>
               <td style="padding:24px 32px 8px;">
                 <p style="margin:0 0 6px;font-size:12px;letter-spacing:0.08em;text-transform:uppercase;color:#64748b;">Order confirmation</p>
@@ -243,14 +237,15 @@ ${delivery ? `            <tr>
             </tr>
             <tr>
               <td style="padding:28px 32px 24px;">
-                <a href="${url}" style="display:inline-block;background:#7446f0;color:#ffffff;text-decoration:none;font-weight:600;font-size:16px;padding:13px 24px;border-radius:999px;">${cta}</a>
+                ${ctaButtonHtml(input.orderUrl, cta)}
               </td>
             </tr>
             <tr>
-              <td style="padding:0 32px 32px;font-size:14px;line-height:1.55;color:#64748b;border-top:1px solid #e5e7eb;">
+              <td style="padding:0 32px 24px;font-size:14px;line-height:1.55;color:#64748b;border-top:1px solid #e5e7eb;">
                 <p style="margin:20px 0 0;">${escapeHtml(cancelNote)} <a href="${escapeHtml(input.cancelUrl)}" style="color:#7446f0;font-weight:600;">Cancel this order</a></p>
               </td>
             </tr>
+            ${replyNoteRowHtml()}
           </table>
           <p style="margin:16px 0 0;font-size:12px;color:#94a3b8;">Colorful Memories · Sent because you placed an order.</p>
         </td>
@@ -284,14 +279,7 @@ ${delivery ? `            <tr>
     `${cancelNote} Cancel this order: ${input.cancelUrl}`,
   ].join("\n");
 
-  const attachments: NonNullable<OutgoingEmail["attachments"]> = [
-    {
-      filename: "colorful-memories.png",
-      content: Buffer.from(EMAIL_LOGO_PNG_BASE64, "base64"),
-      contentId: LOGO_CID,
-      contentType: "image/png",
-    },
-  ];
+  const attachments: NonNullable<OutgoingEmail["attachments"]> = [];
   if (input.coverThumb) {
     attachments.push({
       filename: "book-cover.jpg",
@@ -301,5 +289,5 @@ ${delivery ? `            <tr>
     });
   }
 
-  return { to: input.to, subject, html, text, replyTo: CONTACT_EMAIL, attachments };
+  return withBrand({ to: input.to, subject, html, text, replyTo: CONTACT_EMAIL, attachments });
 }
