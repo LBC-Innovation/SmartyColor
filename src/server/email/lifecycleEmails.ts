@@ -111,6 +111,52 @@ export function unfinishedBookEmail(input: {
   });
 }
 
+/**
+ * A prepaid book that hasn't been sent to print: it's already paid for, here's how far along it
+ * is, and (when shipping was paid with it) why the delivery date may differ from the one shown at
+ * purchase. `followUp` is the second and last nudge, two weeks after the first.
+ */
+export function prepaidBookEmail(input: {
+  to: string;
+  bookTitle: string;
+  /** "spiral bound book", "hardcover book" and so on. */
+  bookNoun: string;
+  includedPages: number;
+  pagesMade: number;
+  shippingPrepaid: boolean;
+  followUp: boolean;
+  url: string;
+  unsubscribe: { page: string; oneClick: string } | null;
+}): OutgoingEmail {
+  const title = input.bookTitle.trim() || "your coloring book";
+  const made = Math.min(Math.max(input.pagesMade, 0), input.includedPages);
+  const left = input.includedPages - made;
+  const pages = (n: number) => `${n} coloring page${n === 1 ? "" : "s"}`;
+  const progress =
+    made === 0
+      ? `It includes ${pages(input.includedPages)}, all still waiting for your photos.`
+      : left > 0
+        ? `You've made ${made} of its ${pages(input.includedPages)}, so ${left} more ${left === 1 ? "is" : "are"} still included.`
+        : `All ${pages(input.includedPages)} are made. It just needs a last look before it goes to print.`;
+  return render({
+    to: input.to,
+    subject: input.followUp
+      ? `Still waiting for you: your prepaid book "${title}"`
+      : `You've already paid for "${title}": let's finish it`,
+    eyebrow: "Your prepaid book",
+    heading: "Your book is paid for and waiting",
+    paragraphs: [
+      `Your ${input.bookNoun} "${title}" is already paid for. ${progress}`,
+      input.shippingPrepaid
+        ? "Shipping is paid too. The delivery date you saw when you bought the book was an estimate for that day: we print and ship once you finish the book and send it to print, so the actual date depends on when you do."
+        : "When the pages look right, review the book and send it to print. We print and ship it as soon as you do.",
+    ],
+    cta: { label: "Finish my book", url: input.url },
+    footer: "Sent because you have a prepaid book that hasn't been sent to print yet.",
+    unsubscribe: input.unsubscribe,
+  });
+}
+
 export function reviewRequestEmail(input: {
   to: string;
   digital: boolean;

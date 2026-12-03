@@ -1,6 +1,14 @@
 import "server-only";
 import type { ApiResult } from "@/lib/api/types";
-import type { BookCart, BookCartInput, BookCartPageEntry, BookCartState, BookCartSummary } from "@/lib/orders/cartTypes";
+import {
+  PACKAGE_CART_PREFIX,
+  type BookCart,
+  type BookCartInput,
+  type BookCartPackage,
+  type BookCartPageEntry,
+  type BookCartState,
+  type BookCartSummary,
+} from "@/lib/orders/cartTypes";
 import { isShippingLevel } from "@/lib/orders/shippingLevels";
 import type { DigitalBookPage } from "@/lib/orders/types";
 import { bindingIdForProduct } from "@/lib/print/bookBindings";
@@ -151,10 +159,99 @@ export async function listCarts(userId: string): Promise<ApiResult<BookCartSumma
     return true;
   });
   const thumbs = await signThumbs(rows);
-  return {
-    data: rows.map((r) => summaryFromRow(r, thumbs.get(r.thumb_path as string) || null)),
-    error: null,
-  };
+  const saved = rows.map((r) => summaryFromRow(r, thumbs.get(r.thumb_path as string) || null));
+  return { data: await withPackages(userId, saved), error: null };
+}
+
+type UnspentPackage = BookCartPackage & {
+  projectId: string;
+  bindingId: string | null;
+  albumName: string;
+  photoCount: number;
+  boughtAt: string;
+  albumUpdatedAt: string | null;
+};
+
+/**
+ * This account's prepaid books that are still waiting to be ordered: bought by them, not ordered,
+ * not refunded, and the album still there. Never throws; a failure lists none.
+ */
+async function unspentPackages(userId: string): Promise<UnspentPackage[]> {
+  const { data: codes, error } = await db()
+    .from("purchase_codes")
+    .select("id, project_id, binding_id, included_pages, pages_used, shipping_prepaid_cents, redeemed_at, created_at")
+    .eq("source", "package")
+    .eq("status", "active")
+    .eq("redeemed_by", userId)
+    .is("book_order_id", null)
+    .is("refunded_at", null)
+    .not("project_id", "is", null);
+  if (error || !codes?.length) return [];
+  const albumIds = codes.map((c) => c.project_id as string);
+  const [albums, photos] = await Promise.all([
+    db().from("library_projects").select("id, name, updated_at").eq("user_id", userId).in("id", albumIds),
+    db().from("library_photos").select("project_id").in("project_id", albumIds),
+  ]);
+  if (albums.error) return [];
+  const albumOf = new Map(((albums.data ?? []) as Row[]).map((a) => [a.id as string, a]));
+  const photoCount = new Map<string, number>();
+  for (const p of (photos.data ?? []) as Row[]) {
+    photoCount.set(p.project_id as string, (photoCount.get(p.project_id as string) ?? 0) + 1);
+  }
+  return (codes as Row[]).flatMap((c) => {
+    const album = albumOf.get(c.project_id as string);
+    if (!album) return [];
+    return [{
+      codeId: c.id as string,
+      projectId: c.project_id as string,
+      bindingId: (c.binding_id as string | null) ?? null,
+      includedPages: Number(c.included_pages) || 0,
+      pagesUsed: Number(c.pages_used) || 0,
+      shippingPrepaid: Number(c.shipping_prepaid_cents) > 0,
+      albumName: (album.name as string | null) || "My coloring book",
+      photoCount: photoCount.get(c.project_id as string) ?? 0,
+      boughtAt: ((c.redeemed_at ?? c.created_at) as string),
+      albumUpdatedAt: (album.updated_at as string | null) ?? null,
+    }];
+  });
+}
+
+/**
+ * Every prepaid book shows in the cart: on the album's saved cart when the wizard made one,
+ * otherwise as its own entry (id `package:<code id>`) that opens the album's book.
+ */
+async function withPackages(userId: string, saved: BookCartSummary[]): Promise<BookCartSummary[]> {
+  const packages = await unspentPackages(userId);
+  if (packages.length === 0) return saved;
+  const byAlbum = new Map(packages.map((p) => [p.projectId, p]));
+  const pkgInfo = (p: UnspentPackage): BookCartPackage => ({
+    codeId: p.codeId,
+    includedPages: p.includedPages,
+    pagesUsed: p.pagesUsed,
+    shippingPrepaid: p.shippingPrepaid,
+  });
+  const out = saved.map((cart) => {
+    const p = cart.projectId ? byAlbum.get(cart.projectId) : undefined;
+    if (!p) return cart;
+    byAlbum.delete(p.projectId);
+    return { ...cart, package: pkgInfo(p) };
+  });
+  for (const p of byAlbum.values()) {
+    out.push({
+      id: `${PACKAGE_CART_PREFIX}${p.codeId}`,
+      title: p.albumName,
+      step: "book",
+      bindingId: p.bindingId,
+      pageCount: p.pagesUsed,
+      photoCount: p.photoCount,
+      projectId: p.projectId,
+      thumbUrl: null,
+      createdAt: p.boughtAt,
+      updatedAt: p.albumUpdatedAt && p.albumUpdatedAt > p.boughtAt ? p.albumUpdatedAt : p.boughtAt,
+      package: pkgInfo(p),
+    });
+  }
+  return out.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
 }
 
 export async function getCart(userId: string, cartId: string): Promise<ApiResult<BookCart>> {

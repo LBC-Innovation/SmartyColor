@@ -24,7 +24,7 @@ import { useAuth } from "@/context/AuthContext";
 import * as api from "@/lib/api/client";
 import { putToSignedUrl } from "@/lib/library/client";
 import { centsToValue, trackFormat } from "@/lib/marketing/events";
-import { BOOK_CARTS_CHANGED_EVENT, type BookCartInput, type BookCartState } from "@/lib/orders/cartTypes";
+import { BOOK_CARTS_CHANGED_EVENT, isSavedCart, type BookCartInput, type BookCartState } from "@/lib/orders/cartTypes";
 import { normalizeGiftNote, printableGiftNoteChars } from "@/lib/orders/giftNote";
 import {
   isShippingAddressComplete,
@@ -619,7 +619,10 @@ export function useBookOrder({
     let cancelled = false;
     void api.listBookCarts().then((result) => {
       if (cancelled) return;
-      const found = api.isError(result) ? null : (result.data.find((c) => c.projectId === projectId) ?? null);
+      // A prepaid book with no saved cart yet is listed too; only a saved cart has a book to restore.
+      const found = api.isError(result)
+        ? null
+        : (result.data.find((c) => c.projectId === projectId && isSavedCart(c)) ?? null);
       setAlbumLookup({ projectId, cartId: found?.id ?? null });
     });
     return () => {

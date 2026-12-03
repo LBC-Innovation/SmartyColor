@@ -40,7 +40,31 @@ export type BookCartSummary = {
   thumbUrl: string | null;
   createdAt: string;
   updatedAt: string;
+  /**
+   * The album's prepaid book package, while it is unspent (not ordered or refunded). A package
+   * shows in the cart from the moment it's bought, even before the order wizard saved anything;
+   * removing it from the cart cancels and refunds the package.
+   */
+  package?: BookCartPackage | null;
 };
+
+export type BookCartPackage = {
+  codeId: string;
+  /** Coloring pages the package pays for. */
+  includedPages: number;
+  /** Pages already made with it. */
+  pagesUsed: number;
+  /** Shipping was paid with the package. */
+  shippingPrepaid: boolean;
+};
+
+/** Cart entries for a prepaid book the wizard hasn't saved yet have this id prefix (no saved cart row). */
+export const PACKAGE_CART_PREFIX = "package:";
+
+/** A saved cart row (as opposed to a prepaid book listed from its package alone). */
+export function isSavedCart(cart: Pick<BookCartSummary, "id">): boolean {
+  return !cart.id.startsWith(PACKAGE_CART_PREFIX);
+}
 
 export type BookCart = BookCartSummary & { state: BookCartState };
 
@@ -63,7 +87,7 @@ export type BookCartInput = {
 export function bookCartHref(cart: Pick<BookCartSummary, "id" | "projectId">): string {
   const params = new URLSearchParams();
   if (cart.projectId) params.set("album", cart.projectId);
-  params.set("cart", cart.id);
+  if (isSavedCart(cart)) params.set("cart", cart.id);
   params.set("book", "open");
   return `/studio?${params.toString()}`;
 }

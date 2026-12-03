@@ -1949,6 +1949,9 @@ export const BOOK_PACKAGES = {
   cancelDeleteFailed: "Your package was canceled and {refund} is back in your wallet balance, but the album couldn't be deleted. Try deleting it again.",
   cancelOrdered: "Your book has already been ordered with this package, so there's nothing to refund.",
   cancelError: "We couldn't check your package just now. Nothing was changed.",
+  /** Cart row for a prepaid book: "Prepaid · 15 of 40 pages made". */
+  cartPrepaid: "Prepaid",
+  cartPagesMade: "{made} of {included} pages made",
   // Shown before paying.
   refundPolicy: "Change your mind before ordering the book? Cancel anytime and the unused value goes back to your wallet balance.",
   meterExtraNote:

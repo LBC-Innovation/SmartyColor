@@ -1,8 +1,15 @@
 import "server-only";
 import { clientOrigin } from "@/lib/auth/clientOrigin";
-import { DIGITAL_FORMAT } from "@/lib/print/bookBindings";
+import { packageTokens } from "@/lib/bookPackages/copy";
+import { DIGITAL_FORMAT, isPrintBindingId } from "@/lib/print/bookBindings";
 import { getSupabaseAdmin, getSupabaseAuth } from "@/lib/supabase/service";
-import { referralCreditEmail, reviewRequestEmail, unfinishedBookEmail, welcomeExpiryEmail } from "@/server/email/lifecycleEmails";
+import {
+  prepaidBookEmail,
+  referralCreditEmail,
+  reviewRequestEmail,
+  unfinishedBookEmail,
+  welcomeExpiryEmail,
+} from "@/server/email/lifecycleEmails";
 import { emailConfigured, sendEmail, type OutgoingEmail } from "@/server/email/resend";
 import { unsubscribeUrls } from "@/server/marketing/unsubscribe";
 import { chargeableCents } from "@/server/pricingService";
@@ -10,11 +17,14 @@ import { chargeableCents } from "@/server/pricingService";
 /**
  * The daily follow-up job (/api/cron/lifecycle-emails):
  *  - unfinished_book: a book started 1–7 days ago and not ordered since. At most one every 14 days.
+ *    Albums with a prepaid book get prepaid_book instead.
+ *  - prepaid_book / prepaid_book_again: a prepaid book (book package) not yet sent to print, once
+ *    the album has sat untouched for a day; the follow-up 14 days after the first, and no more.
  *  - review_request: once per account, 2 days after a book is delivered (10 days after it ships
  *    when no delivery date comes back, 3 days after a digital order). Needs REVIEW_URL.
  *  - referral_credit: tells the sharer their friend's sign-up earned them credit.
  *  - welcome_expiry_soon / welcome_expiry_today: the sign-up gift still has at least one page left
- *    and expires in 5 days / at the end of today (US Eastern). The job runs at noon Eastern, and
+ *    and expires in 5 days / at the end of today (US Eastern). The job runs at 18:45 Eastern (23:45 UTC; 19:45 in summer time), and
  *    /api/cron/welcome-expiry takes the rest back just after midnight.
  * Each email is claimed in lifecycle_emails before sending, so a rerun never sends twice.
  * Accounts that unsubscribed get neither reminders nor review requests; account notices still go.
@@ -24,7 +34,14 @@ const DAY_MS = 86_400_000;
 const MAX_PER_KIND = 200;
 const NOT_SOLD = ["canceled", "refunded", "failed"];
 
-type Kind = "unfinished_book" | "review_request" | "referral_credit" | "welcome_expiry_soon" | "welcome_expiry_today";
+type Kind =
+  | "unfinished_book"
+  | "prepaid_book"
+  | "prepaid_book_again"
+  | "review_request"
+  | "referral_credit"
+  | "welcome_expiry_soon"
+  | "welcome_expiry_today";
 type Summary = Record<Kind, { sent: number; skipped: number; failed: number }>;
 
 function db() {
@@ -66,7 +83,7 @@ async function claimAndSend(kind: Kind, userId: string, refId: string, message: 
 async function unfinishedBooks(summary: Summary, emails: Map<string, string | null>) {
   const { data: carts, error } = await db()
     .from("book_order_carts")
-    .select("id, user_id, title, page_count, updated_at")
+    .select("id, user_id, title, page_count, updated_at, album_id:state->selectedProjectIds->>0")
     .gt("page_count", 0)
     .lte("updated_at", ago(1))
     .gte("updated_at", ago(7))
@@ -89,10 +106,30 @@ async function unfinishedBooks(summary: Summary, emails: Map<string, string | nu
   const lastPaid = new Map<string, number>();
   for (const p of paid ?? []) lastPaid.set(p.user_id as string, Math.max(lastPaid.get(p.user_id as string) ?? 0, Date.parse(p.paid_at as string)));
 
+  // A prepaid book gets its own reminder (prepaid_book), which says it's already paid for.
+  const albums = [...new Set(rows.map((c) => c.album_id as string | null).filter((a): a is string => Boolean(a)))];
+  const prepaid = new Set<string>();
+  if (albums.length > 0) {
+    const { data: pkgs } = await db()
+      .from("purchase_codes")
+      .select("project_id")
+      .eq("source", "package")
+      .eq("status", "active")
+      .is("book_order_id", null)
+      .in("project_id", albums);
+    for (const p of pkgs ?? []) prepaid.add(p.project_id as string);
+  }
+
   const done = new Set<string>();
   for (const cart of rows) {
     const uid = cart.user_id as string;
-    if (done.has(uid) || blocked.has(uid) || remindedRecently.has(uid) || (lastPaid.get(uid) ?? 0) >= Date.parse(cart.updated_at as string)) {
+    if (
+      done.has(uid) ||
+      blocked.has(uid) ||
+      remindedRecently.has(uid) ||
+      prepaid.has(cart.album_id as string) ||
+      (lastPaid.get(uid) ?? 0) >= Date.parse(cart.updated_at as string)
+    ) {
       summary.unfinished_book.skipped++;
       continue;
     }
@@ -110,6 +147,92 @@ async function unfinishedBooks(summary: Summary, emails: Map<string, string | nu
       unfinishedBookEmail({ to, bookTitle: (cart.title as string) ?? "", pageCount: (cart.page_count as number) ?? 0, url, unsubscribe: unsubscribeUrls(uid) }),
     );
     summary.unfinished_book[result]++;
+  }
+}
+
+/**
+ * Prepaid books (book packages) not sent to print yet. The first reminder goes once the package is
+ * a day old and the album has sat untouched for a day; the follow-up goes 14 days after the first,
+ * on the same terms. Each is sent once per package.
+ */
+async function prepaidBooks(kind: "prepaid_book" | "prepaid_book_again", summary: Summary, emails: Map<string, string | null>) {
+  const followUp = kind === "prepaid_book_again";
+  const { data: codes, error } = await db()
+    .from("purchase_codes")
+    .select("id, project_id, redeemed_by, binding_id, included_pages, pages_used, shipping_prepaid_cents, redeemed_at")
+    .eq("source", "package")
+    .eq("status", "active")
+    .is("book_order_id", null)
+    .is("refunded_at", null)
+    .not("project_id", "is", null)
+    .not("redeemed_by", "is", null)
+    .lte("redeemed_at", ago(1))
+    .order("redeemed_at", { ascending: true })
+    .limit(MAX_PER_KIND);
+  if (error) throw new Error(error.message);
+  let rows = codes ?? [];
+  if (rows.length === 0) return;
+  const ids = rows.map((c) => c.id as string);
+
+  // The follow-up only after the first went 14 or more days ago.
+  if (followUp) {
+    const { data: first } = await db()
+      .from("lifecycle_emails")
+      .select("ref_id")
+      .eq("kind", "prepaid_book")
+      .in("ref_id", ids)
+      .lte("sent_at", ago(14));
+    const due = new Set((first ?? []).map((r) => r.ref_id as string));
+    rows = rows.filter((c) => due.has(c.id as string));
+    if (rows.length === 0) return;
+  }
+
+  // Someone working on the album right now doesn't need a nudge.
+  const albumIds = rows.map((c) => c.project_id as string);
+  const [albums, recentPhotos] = await Promise.all([
+    db().from("library_projects").select("id, name, updated_at").in("id", albumIds),
+    db().from("library_photos").select("project_id").in("project_id", albumIds).gt("updated_at", ago(1)),
+  ]);
+  if (albums.error) throw new Error(albums.error.message);
+  const albumOf = new Map((albums.data ?? []).map((a) => [a.id as string, a]));
+  const busy = new Set((recentPhotos.data ?? []).map((p) => p.project_id as string));
+  const blocked = await optedOut([...new Set(rows.map((c) => c.redeemed_by as string))]);
+
+  for (const code of rows) {
+    const uid = code.redeemed_by as string;
+    const albumId = code.project_id as string;
+    const album = albumOf.get(albumId);
+    if (!album || blocked.has(uid) || busy.has(albumId) || Date.parse(album.updated_at as string) > Date.parse(ago(1))) {
+      summary[kind].skipped++;
+      continue;
+    }
+    const to = await emailOf(uid, emails);
+    if (!to) {
+      summary[kind].skipped++;
+      continue;
+    }
+    const binding = code.binding_id as unknown;
+    const bookNoun = isPrintBindingId(binding)
+      ? String(packageTokens({ bindingId: binding, includedPhotos: 0, editsPerPhoto: 0 }).bindingNameLower)
+      : "coloring book";
+    const url = `${clientOrigin()}/studio?album=${encodeURIComponent(albumId)}&book=open&utm_source=lifecycle&utm_medium=email&utm_campaign=${kind}`;
+    const result = await claimAndSend(
+      kind,
+      uid,
+      code.id as string,
+      prepaidBookEmail({
+        to,
+        bookTitle: (album.name as string | null) ?? "",
+        bookNoun,
+        includedPages: Number(code.included_pages) || 0,
+        pagesMade: Number(code.pages_used) || 0,
+        shippingPrepaid: Number(code.shipping_prepaid_cents) > 0,
+        followUp,
+        url,
+        unsubscribe: unsubscribeUrls(uid),
+      }),
+    );
+    summary[kind][result]++;
   }
 }
 
@@ -238,6 +361,8 @@ async function welcomeExpiry(kind: "welcome_expiry_soon" | "welcome_expiry_today
 export async function runLifecycleEmails(): Promise<Summary> {
   const summary: Summary = {
     unfinished_book: { sent: 0, skipped: 0, failed: 0 },
+    prepaid_book: { sent: 0, skipped: 0, failed: 0 },
+    prepaid_book_again: { sent: 0, skipped: 0, failed: 0 },
     review_request: { sent: 0, skipped: 0, failed: 0 },
     referral_credit: { sent: 0, skipped: 0, failed: 0 },
     welcome_expiry_soon: { sent: 0, skipped: 0, failed: 0 },
@@ -254,6 +379,8 @@ export async function runLifecycleEmails(): Promise<Summary> {
   const emails = new Map<string, string | null>();
   for (const [name, job] of [
     ["unfinished_book", unfinishedBooks],
+    ["prepaid_book", (s: Summary, e: Map<string, string | null>) => prepaidBooks("prepaid_book", s, e)],
+    ["prepaid_book_again", (s: Summary, e: Map<string, string | null>) => prepaidBooks("prepaid_book_again", s, e)],
     ["review_request", reviewRequests],
     ["referral_credit", referralCredits],
     ["welcome_expiry_soon", (s: Summary, e: Map<string, string | null>) => welcomeExpiry("welcome_expiry_soon", s, e)],
