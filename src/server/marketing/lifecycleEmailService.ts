@@ -24,7 +24,7 @@ import { chargeableCents } from "@/server/pricingService";
  *    when no delivery date comes back, 3 days after a digital order). Needs REVIEW_URL.
  *  - referral_credit: tells the sharer their friend's sign-up earned them credit.
  *  - welcome_expiry_soon / welcome_expiry_today: the sign-up gift still has at least one page left
- *    and expires in 5 days / at the end of today (US Eastern). The job runs at noon Eastern, and
+ *    and expires in 5 days / at the end of today (US Eastern). The job runs at 18:45 Eastern (23:45 UTC; 19:45 in summer time), and
  *    /api/cron/welcome-expiry takes the rest back just after midnight.
  * Each email is claimed in lifecycle_emails before sending, so a rerun never sends twice.
  * Accounts that unsubscribed get neither reminders nor review requests; account notices still go.
