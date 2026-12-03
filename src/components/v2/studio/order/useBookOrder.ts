@@ -83,7 +83,12 @@ type StudioCartState = BookCartState & {
   blankBacks?: boolean;
   /** The blank backs are ruled for writing. Absent on carts from before the choice existed. */
   linedBacks?: boolean;
+  /** True once the customer picked what goes on the back of each page themselves. */
+  backsChosen?: boolean;
 };
+
+/** What goes on the back of each printed page. */
+export type PageBacks = "blank" | "lined" | "both";
 
 /** Parts of the cover the customer picked themselves. */
 type CoverChoices = { title: boolean; layout: boolean };
@@ -170,11 +175,18 @@ export function useBookOrder({
   // ---- format ----------------------------------------------------------------
   // Nothing is picked for the customer: no format until they choose one (a saved book restores theirs).
   const [chosenBindingId, setChosenBindingId] = useState<BookFormatId | null>(null);
-  // Blank backs are on until the customer turns them off to save money. They halve how many
-  // pages each binding holds, so every limit below is read through them.
+  // Blank backs halve how many pages each binding holds, so every limit below is read through
+  // them. Until the customer picks the backs themselves, limits and prices assume the default, but
+  // nothing shows as picked and the book can't be ordered.
   const [blankBacks, setBlankBacks] = useState(BLANK_BACKS_DEFAULT);
   // The backs can be ruled for journaling or notes instead of left empty; same sheets, same price.
   const [linedBacks, setLinedBacks] = useState(false);
+  const [backsPicked, setBacksPicked] = useState(false);
+  function chooseBacks(backs: PageBacks) {
+    setBlankBacks(backs !== "both");
+    setLinedBacks(backs === "lined");
+    setBacksPicked(true);
+  }
   // A Seek & Find book's front pages list only items found on the versions being printed, so the
   // server works them out; they count toward the format fit and price from the start. Every
   // signed-in book asks, not only albums the studio believes are a game: that belief comes from a
@@ -651,6 +663,7 @@ export function useBookOrder({
     setGiftNoteRaw("");
     setBlankBacks(BLANK_BACKS_DEFAULT);
     setLinedBacks(false);
+    setBacksPicked(false);
   }, [projectId]);
 
   // Read a saved book back from the cart.
@@ -695,6 +708,7 @@ export function useBookOrder({
       // A cart from before the choice existed was laid out printing both sides; keep it that way.
       setBlankBacks(typeof saved.blankBacks === "boolean" ? saved.blankBacks : false);
       setLinedBacks(saved.linedBacks === true);
+      setBacksPicked(saved.backsChosen === true);
       if (typeof saved.giftNote === "string") setGiftNoteRaw(printableGiftNoteChars(saved.giftNote));
       const album = Array.isArray(saved.selectedProjectIds) ? saved.selectedProjectIds[0] : null;
       setCartAlbum(album ?? projectIdRef.current);
@@ -727,6 +741,7 @@ export function useBookOrder({
       blankChoices,
       blankBacks,
       linedBacks,
+      backsChosen: backsPicked,
       coverChoices,
       pages: cartPages(photoPages),
       removedIds: [],
@@ -747,7 +762,7 @@ export function useBookOrder({
       thumbRevisionId: firstPhoto?.revisionId ?? null,
       state,
     };
-  }, [plan, projectId, bindingId, chosenBindingId, photoPages, pageFit, chosenPageFit, chosenShippingLevel, blankChoices, blankBacks, linedBacks, coverChoices, coverDraft, shipDifferent, isGift, giftNote, confirmedProofKey, quoteCents, coverDesign.text, projectTitle]);
+  }, [plan, projectId, bindingId, chosenBindingId, photoPages, pageFit, chosenPageFit, chosenShippingLevel, blankChoices, blankBacks, linedBacks, backsPicked, coverChoices, coverDraft, shipDifferent, isGift, giftNote, confirmedProofKey, quoteCents, coverDesign.text, projectTitle]);
 
   // Saved as it changes once it is in the cart; before that, only after "Start my book" and a format.
   const cartReady =
@@ -832,6 +847,7 @@ export function useBookOrder({
     setBlankChoices({});
     setBlankBacks(BLANK_BACKS_DEFAULT);
     setLinedBacks(false);
+    setBacksPicked(false);
     setGiftNoteRaw("");
     setIsGift(false);
     setError(null);
@@ -1223,10 +1239,11 @@ export function useBookOrder({
     blankBacks: blankBacks && !isDigital,
     /** The customer's choice, kept while the PDF is picked so a printed format gets it back. */
     blankBacksChoice: blankBacks,
-    chooseBlankBacks: setBlankBacks,
     /** The blank backs are ruled for journaling or notes. */
     linedBacks,
-    chooseLinedBacks: setLinedBacks,
+    /** The customer picked what goes on the back of each page (printed books only). */
+    backsChosen: backsPicked,
+    chooseBacks,
     blankBacksExtraCents,
     /** The pages also fit the chosen binding printed the other way. */
     otherBacksFits: otherBacksPageCount != null,
