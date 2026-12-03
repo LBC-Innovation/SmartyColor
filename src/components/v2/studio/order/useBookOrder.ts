@@ -63,6 +63,7 @@ import type { AlbumPurchaseCode } from "@/lib/purchaseCodes/types";
 import { usePriceList } from "@/lib/pricing/usePriceList";
 import { track, trackBookStarted, trackPurchaseOnce } from "@/lib/track";
 import { useSeekFront } from "@/components/v2/book-order/useSeekFront";
+import { nextSeekRejection, seekNotSettledMessage } from "@/lib/seek/orderRejection";
 
 /** Extra fields the studio keeps with a saved cart. The server stores `state` as it is. */
 type StudioCartState = BookCartState & {
@@ -125,6 +126,7 @@ export function useBookOrder({
   onRestoreProject,
   purchaseCode = null,
   seekEnabled = false,
+  onSeekMismatch,
 }: {
   /** Pages in the book, in gallery order. */
   pages: BookWizardPhotoPage[];
@@ -139,8 +141,13 @@ export function useBookOrder({
   onRestoreProject?: (projectId: string) => void;
   /** The album's purchase code: it pays for its included book, the customer for anything more. */
   purchaseCode?: AlbumPurchaseCode | null;
-  /** The album is a Seek & Find book: its front page(s) go first and count toward the page total. */
+  /**
+   * The studio's copy of the album says it's a Seek & Find book. Only used for wording: the
+   * front pages are always asked of the server, because this copy can be out of date.
+   */
   seekEnabled?: boolean;
+  /** The server's Seek & Find list didn't match the book: reload the album so the studio catches up. */
+  onSeekMismatch?: () => void;
 }) {
   const router = useRouter();
   const { user, loading: authLoading, refreshUser } = useAuth();
@@ -169,8 +176,14 @@ export function useBookOrder({
   // The backs can be ruled for journaling or notes instead of left empty; same sheets, same price.
   const [linedBacks, setLinedBacks] = useState(false);
   // A Seek & Find book's front pages list only items found on the versions being printed, so the
-  // server works them out; they count toward the format fit and price from the start.
-  const seekFront = useSeekFront({ enabled: seekEnabled, pages: photoPages });
+  // server works them out; they count toward the format fit and price from the start. Every
+  // signed-in book asks, not only albums the studio believes are a game: that belief comes from a
+  // copy of the album that can be stale, and a stale "no game" made checkout send a book without
+  // its front pages, which the server refused on every try (Dec 2026). Albums without a game
+  // just get zero pages back.
+  const seekFront = useSeekFront({ enabled: signedIn, pages: photoPages });
+  /** Wording only: the studio says it's a game, or the server found front pages for it. */
+  const isSeekBook = seekEnabled || seekFront.seekPages.length > 0 || seekFront.data?.difficulty != null;
   const seekPages = seekFront.seekPages;
   const contentPages = useMemo<BookWizardPage[]>(() => [...seekPages, ...photoPages], [seekPages, photoPages]);
   const contentCount = contentPages.length;
@@ -886,15 +899,41 @@ export function useBookOrder({
     return typed || user?.email || null;
   }
 
+  // Times in a row the server refused the book's Seek & Find list. Past the first, asking again
+  // in place hasn't helped, so the customer is offered a reload instead of the same message.
+  const seekRejectionsRef = useRef(0);
+  const [seekStuck, setSeekStuck] = useState(false);
+
   /**
-   * The server found the book's Seek & Find list different from the one shown: look again and ask
-   * the customer to check it. True when `error` was that case.
+   * The server found the book's Seek & Find list different from the one shown: look again, reload
+   * the album, and ask the customer to check it. True when `error` was that case.
    */
   function handleSeekChanged(error: { code?: string }): boolean {
     if (error.code !== "SEEK_PAGES_CHANGED") return false;
+    const next = nextSeekRejection(seekRejectionsRef.current);
+    seekRejectionsRef.current = next.count;
     seekFront.refresh();
-    setError("Your Seek & Find page just changed. Take a look and place the order again.");
+    onSeekMismatch?.();
+    setSeekStuck(next.offerReload);
+    setError(next.message);
     return true;
+  }
+
+  /**
+   * Reloads the page onto this book (saved first), for when the Seek & Find list keeps disagreeing.
+   * Opens the book without placing it: the customer looks at the new pages before ordering.
+   */
+  async function reloadBook() {
+    let id = cartIdRef.current;
+    if (signedIn && contentCount > 0) {
+      await saveCart(cartInput);
+      id = cartIdRef.current;
+    }
+    const params = new URLSearchParams({ book: "open" });
+    if (id) params.set("cart", id);
+    // A full page load on purpose: router.push would keep the stale album copy this is escaping.
+    // eslint-disable-next-line @next/next/no-location-assign-relative-destination
+    window.location.assign(`/studio?${params.toString()}`);
   }
 
   async function placeDigitalOrder(): Promise<boolean> {
@@ -922,6 +961,7 @@ export function useBookOrder({
     await closeCart();
     await refreshUser();
     setPlacing(false);
+    seekRejectionsRef.current = 0;
     setPlaced({ orderId, digital: true, totalCents: quoteCents, email: user?.email ?? null, title: coverTitle });
     return true;
   }
@@ -930,12 +970,9 @@ export function useBookOrder({
   async function placeOrder(): Promise<boolean> {
     if (placing) return false;
     setError(null);
-    if (seekEnabled && !seekFront.settled) {
-      setError(
-        seekFront.failed
-          ? "We couldn't check your Seek & Find page. Please try again in a moment."
-          : "Your Seek & Find page is still being updated. Try again in a moment.",
-      );
+    setSeekStuck(false);
+    if (!seekFront.settled) {
+      setError(seekNotSettledMessage({ isSeekBook, failed: seekFront.failed }));
       return false;
     }
     if (quoteCents != null) {
@@ -1095,6 +1132,7 @@ export function useBookOrder({
     await refreshUser();
     await closeCart();
     setPlacing(false);
+    seekRejectionsRef.current = 0;
     setPlaced({
       orderId,
       digital: false,
@@ -1146,6 +1184,8 @@ export function useBookOrder({
 
   return {
     signedIn,
+    seekStuck,
+    reloadBook,
     restoring,
     restoredCart,
     error,

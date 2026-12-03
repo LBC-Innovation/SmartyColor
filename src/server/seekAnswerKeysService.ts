@@ -5,6 +5,7 @@ import type { ApiResult } from "@/lib/api/types";
 import type { DigitalBookPage } from "@/lib/orders/types";
 import { seekPageFinds } from "@/lib/seek/frontItems";
 import { seekFrontPageCount, type SeekAnswerKeySnapshot } from "@/lib/seek/types";
+import { seekMismatchLogLine } from "@/lib/seek/orderRejection";
 import { getSupabaseAdmin } from "@/lib/supabase/service";
 import { seekAnswerKeyUrl, seekFrontItemsForPages, type SeekFrontPlan } from "@/server/seekFrontPageService";
 import { getObjectBytes, putObject } from "@/server/storage/libraryFiles";
@@ -325,6 +326,17 @@ export async function prepareSeekForOrder(input: {
   const manifestCount = input.pages.filter((p) => p.kind === "seek").length;
   // The page count was priced from the manifest, so the list on the server has to agree with it.
   if (manifestCount !== plan.frontPageCount) {
+    console.warn(
+      seekMismatchLogLine({
+        where: "prepareSeekForOrder",
+        userId: input.userId,
+        orderId: input.orderId,
+        sentPages: manifestCount,
+        serverPages: plan.frontPageCount,
+        difficulty: plan.difficulty,
+        itemCount: plan.items.length,
+      }),
+    );
     return fail(
       "The Seek & Find list for this book has changed. Please review your book again.",
       "SEEK_PAGES_CHANGED",

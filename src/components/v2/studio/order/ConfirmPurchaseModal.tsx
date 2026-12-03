@@ -486,6 +486,15 @@ export function ConfirmPurchaseModal({ order, initialStep, autoPlace, onClose, o
                 {order.error ? (
                   <p className="mb-2 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800" role="alert">
                     {order.error}
+                    {order.seekStuck ? (
+                    <button
+                      type="button"
+                      className="mt-2 block font-semibold text-red-900 underline underline-offset-2"
+                      onClick={() => void order.reloadBook()}
+                    >
+                      Reload my book
+                    </button>
+                  ) : null}
                   </p>
                 ) : null}
                 {countdown != null ? (

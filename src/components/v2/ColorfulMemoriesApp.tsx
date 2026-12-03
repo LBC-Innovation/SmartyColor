@@ -570,6 +570,8 @@ export function ColorfulMemoriesApp() {
     cartParam,
     purchaseCode: code,
     seekEnabled: Boolean(activeProject?.seek?.difficulty),
+    // The server's Seek & Find list disagreed with the book: the album copy here may be stale.
+    onSeekMismatch: () => void refreshActiveProject(),
     onRestoreProject: (id) => {
       if (projects.some((p) => p.id === id)) switchProject(id);
     },
