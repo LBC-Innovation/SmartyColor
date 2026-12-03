@@ -20,6 +20,7 @@ import { count, fileSize, fullDateTime, percent, relativeTime, shortDate, shortI
 import {
   Callout,
   DefinitionList,
+  CostCell,
   EmptyState,
   ErrorPanel,
   KpiGrid,
@@ -314,7 +315,7 @@ export function FilesStudio() {
       header: "Per month",
       align: "right",
       hideBelow: "md",
-      cell: (r) => usdCost((r.bytes / GB) * storage.usdPerGbMonth),
+      cell: (r) => <CostCell usd={(r.bytes / GB) * storage.usdPerGbMonth} />,
       sortValue: (r) => r.bytes,
     },
     {
