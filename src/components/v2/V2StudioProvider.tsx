@@ -453,17 +453,21 @@ export function V2StudioProvider({ children }: { children: ReactNode }) {
     async (uid: string) => {
       const res = await library.listProjects();
       if (res.error) throw new Error(res.error.message);
-      let list = res.data!;
-      if (list.length === 0) {
-        const created = await library.createProject(defaultNewProjectName(0));
-        if (created.error) throw new Error(created.error.message);
-        list = [created.data!];
-      }
+      const list = res.data!;
       // A share email's link wins over wherever this user last was.
       const linked = readAlbumLink();
       if (linked) {
         clearAlbumLink();
         if (!list.some((p) => p.id === linked)) notifyAlbumLinkMiss();
+      }
+      // No albums yet (a new account, or the last one was deleted): nothing is made on their behalf.
+      // The studio sends them to "Start with the book" (/studio/new) to make their first one.
+      if (list.length === 0) {
+        setProjects([]);
+        setActiveProjectId(null);
+        activeProjectIdRef.current = null;
+        applySessionToState(emptyV2StudioSnapshot(), previewUrlsRef, setters);
+        return;
       }
       const preferred = readActiveProjectPref(uid);
       const active =
@@ -475,7 +479,7 @@ export function V2StudioProvider({ children }: { children: ReactNode }) {
       writeActiveProjectPref(uid, active);
       await loadCloudProject(active, meta, list);
     },
-    [loadCloudProject, notifyAlbumLinkMiss],
+    [loadCloudProject, notifyAlbumLinkMiss, setters],
   );
 
   const bootstrapLocal = useCallback(async () => {
@@ -908,14 +912,17 @@ export function V2StudioProvider({ children }: { children: ReactNode }) {
           if (res.error) throw new Error(res.error.message);
           void evictEntryImages(removedEntries);
 
-          let nextProjects = remaining;
+          const nextProjects = remaining;
           let nextActiveId = activeProjectIdRef.current;
-          if (wasActive) {
-            if (remaining.length === 0) {
-              const created = await library.createProject(defaultNewProjectName(0));
-              if (created.error) throw new Error(created.error.message);
-              nextProjects = [projectMetaFromLibrary(created.data!)];
-            }
+          if (wasActive && remaining.length === 0) {
+            // The last album is gone: no empty one is made in its place (the studio sends the
+            // person to "Start with the book" instead).
+            setActiveProjectId(null);
+            activeProjectIdRef.current = null;
+            revokeAllPreviews();
+            setPendingUploads([]);
+            applySessionToState(emptyV2StudioSnapshot(), previewUrlsRef, setters);
+          } else if (wasActive) {
             nextActiveId = nextProjects[0].id;
             setActiveProjectId(nextActiveId);
             activeProjectIdRef.current = nextActiveId;
