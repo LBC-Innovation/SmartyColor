@@ -21,6 +21,7 @@ import type {
 import { PURCHASE_CODES_PERMISSION } from "@/lib/purchaseCodes/permissions";
 import * as api from "@/lib/api/client";
 import { EmptyState, StatusPill } from "@/components/v2/admin/ui";
+import { PackageSlotsPanel } from "@/components/v2/admin/customers/PackageSlotsPanel";
 import {
   count,
   fullDateTime,
@@ -358,6 +359,7 @@ function AlbumCard({
               extras={extras}
               paidExtras={paidExtras}
               canEdit={canEditBook}
+              onChanged={onChanged}
             />
           ) : null}
           {toggleError ? (
@@ -493,15 +495,15 @@ function PrepaidSummary({
   extras,
   paidExtras,
   canEdit,
+  onChanged,
 }: {
   prepaid: AdminAlbumPrepaid;
   extras: number;
   paidExtras: number;
   canEdit: boolean;
+  onChanged: () => Promise<void>;
 }) {
   const state = prepaidState(prepaid);
-  const orphaned = Math.max(prepaid.pagesUsed - prepaid.includedNow, 0);
-  const open = Math.max(prepaid.includedPages - prepaid.includedNow, 0);
   return (
     <div className="mb-3 rounded-lg border border-v2-primary-light bg-v2-bg-subtle px-3 py-2 text-xs">
       <div className="flex flex-wrap items-center gap-2">
@@ -512,7 +514,7 @@ function PrepaidSummary({
         <CopyId id={prepaid.codeId} />
         <span className="font-mono text-v2-muted">{prepaid.code}</span>
       </div>
-      <dl className="mt-2 grid grid-cols-2 gap-x-4 gap-y-1 sm:grid-cols-4">
+      <dl className="mt-2 grid grid-cols-2 gap-x-4 gap-y-1 sm:grid-cols-3">
         <div>
           <dt className="text-v2-muted">Book</dt>
           <dd className="text-v2-ink">
@@ -531,13 +533,6 @@ function PrepaidSummary({
           </dd>
         </div>
         <div>
-          <dt className="text-v2-muted">Included now</dt>
-          <dd className="text-v2-ink">
-            {count(prepaid.includedNow)} of {count(prepaid.includedPages)}
-            {open > 0 ? ` · ${count(open)} open` : ""}
-          </dd>
-        </div>
-        <div>
           <dt className="text-v2-muted">Extra pages</dt>
           <dd className="text-v2-ink">
             {count(extras)} not paid
@@ -545,15 +540,11 @@ function PrepaidSummary({
           </dd>
         </div>
       </dl>
-      {orphaned > 0 && prepaid.pagesUsed >= prepaid.includedPages ? (
-        <p className="mt-2 text-amber-800">
-          {count(orphaned)} {orphaned === 1 ? "page" : "pages"} the package made{" "}
-          {orphaned === 1 ? "was" : "were"} deleted and still{" "}
-          {orphaned === 1 ? "counts" : "count"}, so the customer can&apos;t make
-          new pages with it. Pages already made still fill open slots, and you
-          can include pages here.
-        </p>
-      ) : null}
+      <PackageSlotsPanel
+        prepaid={prepaid}
+        canEdit={canEdit && editable(prepaid)}
+        onChanged={onChanged}
+      />
       {canEdit && editable(prepaid) ? (
         <p className="mt-2 text-v2-muted">
           Tick a page to include it. It fills an open slot, or adds a page to

@@ -4,6 +4,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import Link from "next/link";
 import { BookOpen, ChevronDown, Palette, Pencil } from "lucide-react";
 import { ExtraChip } from "@/components/v2/book-packages/AllowanceChips";
+import { packageHeldByDeleted } from "@/lib/bookPackages/allowance";
 import { BOOK_PACKAGES } from "@/content/marketing";
 import { fillPackageCopy, packageTokens } from "@/lib/bookPackages/copy";
 import { formatCredits } from "@/lib/credits/money";
@@ -102,7 +103,14 @@ export function PackageMeter({
       </span>
     );
   } else if (left === 0) {
-    status = extraLabel ? <ExtraChip label={extraLabel} /> : <span className="text-v2-muted">{BOOK_PACKAGES.meterAllShort}</span>;
+    const held = packageHeldByDeleted(code);
+    const heldNote = held > 0 ? fillPackageCopy(BOOK_PACKAGES.meterUsedByDeleted, { heldByDeleted: held }) : null;
+    status = (
+      <>
+        {extraLabel ? <ExtraChip label={extraLabel} /> : <span className="text-v2-muted">{BOOK_PACKAGES.meterAllShort}</span>}
+        {heldNote ? <span className="hidden text-xs text-amber-800 sm:inline">{heldNote}</span> : null}
+      </>
+    );
   } else {
     status = (
       <span className="whitespace-nowrap text-v2-muted">

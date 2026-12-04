@@ -15,6 +15,19 @@ export function packagePhotosLeft(code: AlbumPurchaseCode, photoIds: readonly st
   return Math.max(0, code.bundle.includedPages - code.pagesUsed - waiting);
 }
 
+/**
+ * Used included photos held by pages that were made and then deleted: the package counts them,
+ * but they're no longer in the album.
+ */
+export function packageHeldByDeleted(code: AlbumPurchaseCode): number {
+  return Math.max(0, code.pagesUsed - Object.keys(code.photos).length);
+}
+
+/** Of these photos, the ones whose page the package made: deleting them doesn't free a slot. */
+export function packageMadeIds(code: AlbumPurchaseCode, ids: readonly string[]): string[] {
+  return ids.filter((id) => code.photos[id] && !code.photos[id].broughtIn);
+}
+
 /** Free touch-ups left on an included page; null for a page the package doesn't cover. */
 export function touchUpsLeft(code: AlbumPurchaseCode, photo: { id: string; editCount?: number | null }): number | null {
   if (!code.photos[photo.id]) return null;

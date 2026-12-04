@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, type ReactNode } from "react";
-import { V2DeletePagesConfirmModal } from "@/components/v2/V2DeletePagesConfirmModal";
+import { V2DeletePagesConfirmModal, type DeletePagesWarning } from "@/components/v2/V2DeletePagesConfirmModal";
 import { useV2Studio } from "@/components/v2/V2StudioProvider";
 import { useV2Toast } from "@/components/v2/V2Toast";
 import { withViewTransition } from "@/lib/v2/viewTransition";
@@ -31,6 +31,8 @@ export type V2LibraryDeletion = {
 export function useV2LibraryDeletion(options?: {
   /** An extra line for the confirm dialog about these photos (null = none), e.g. a package album's slot note. */
   note?: (ids: string[]) => string | null;
+  /** A cost the customer must acknowledge before deleting these photos (null = none). */
+  warning?: (ids: string[]) => DeletePagesWarning | null;
 }): V2LibraryDeletion {
   const { photos, photosRef, removePhotosByIds } = useV2Studio();
   const toast = useV2Toast();
@@ -135,6 +137,7 @@ export function useV2LibraryDeletion(options?: {
         open={confirmOpen}
         pageCount={pendingIds.length}
         note={confirmOpen ? (options?.note?.(pendingIds) ?? null) : null}
+        warning={confirmOpen ? (options?.warning?.(pendingIds) ?? null) : null}
         onConfirm={confirm}
         onCancel={cancel}
       />

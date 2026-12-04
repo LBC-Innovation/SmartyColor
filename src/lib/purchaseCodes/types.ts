@@ -74,7 +74,15 @@ export type PurchaseCodePreview = {
 };
 
 /** Uses on one photo of the album. */
-export type PurchaseCodePhotoUse = { generationsUsed: number; portraitsUsed: number };
+export type PurchaseCodePhotoUse = {
+  generationsUsed: number;
+  portraitsUsed: number;
+  /**
+   * The page came in already made (or an admin added it). Deleting it gives its slot back;
+   * deleting a page the package made doesn't.
+   */
+  broughtIn?: boolean;
+};
 
 /** An album's purchase code and what is left of it, for the studio. */
 export type AlbumPurchaseCode = {

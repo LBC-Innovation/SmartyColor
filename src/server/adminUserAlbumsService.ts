@@ -6,8 +6,12 @@ import type {
   AdminAlbumPrepaid,
   AdminBookPageStatus,
   AdminUserAlbums,
+  PackageSlotAction,
+  PackageSlotEvent,
+  PackageSlotEventsPage,
+  PackageSlotsResult,
 } from "@/lib/admin/userAlbums";
-import { BOOK_BINDINGS, type BookBindingId } from "@/lib/print/bookBindings";
+import { BOOK_BINDINGS, withBlankBacks, type BookBindingId } from "@/lib/print/bookBindings";
 import { getSupabaseAdmin } from "@/lib/supabase/service";
 
 function log(level: string, message: string, ctx: Record<string, unknown> = {}) {
@@ -61,7 +65,7 @@ export async function getUserAlbums(userId: string): Promise<ApiResult<AdminUser
         db
           .from("purchase_codes")
           .select(
-            "id, code, project_id, source, status, binding_id, included_pages, pages_used, package_price_cents, paid_with, book_order_id, refunded_at",
+            "id, code, project_id, source, status, binding_id, backs_included, included_pages, pages_used, package_price_cents, paid_with, book_order_id, refunded_at",
           )
           .in("project_id", ids),
       ),
@@ -182,6 +186,8 @@ function prepaidFor(
   if (!row) return null;
   const mine = uses.filter((u) => u.code_id === row.id);
   const bindingId = row.binding_id as string;
+  const includedPages = (row.included_pages as number) ?? 0;
+  const pagesUsed = (row.pages_used as number) ?? 0;
   return {
     codeId: row.id as string,
     code: row.code as string,
@@ -189,9 +195,12 @@ function prepaidFor(
     status: row.status === "void" ? "void" : "active",
     bindingId,
     bindingLabel: BOOK_BINDINGS[bindingId as BookBindingId]?.shortLabel ?? bindingId,
-    includedPages: (row.included_pages as number) ?? 0,
-    pagesUsed: (row.pages_used as number) ?? 0,
+    includedPages,
+    pagesUsed,
     includedNow: mine.length,
+    slotsRemaining: Math.max(includedPages - pagesUsed, 0),
+    heldByDeleted: Math.max(pagesUsed - mine.length, 0),
+    maxIncluded: maxIncludedPages(bindingId, row.backs_included === true),
     grantedExtra: mine.filter((u) => u.granted_extra === true).length,
     priceCents: (row.package_price_cents as number | null) ?? null,
     paidWith: (row.paid_with as string | null) ?? null,
@@ -233,4 +242,127 @@ export async function setPackagePage(
     shrankBook: r.shrankBook ?? false,
   });
   return { data: { included: r.included === include, changed: r.changed === true }, error: null };
+}
+
+/** The most pages the book's binding holds, in pages the customer arranges (blank backs halve it). */
+function maxIncludedPages(bindingId: string, blankBacks: boolean): number {
+  const spec = BOOK_BINDINGS[bindingId as BookBindingId];
+  if (!spec) return 200;
+  return withBlankBacks(spec, blankBacks).maxPages;
+}
+
+const SLOT_EVENTS_PAGE = 50;
+
+/** A pre-paid book's slot history, newest first (purchase_code_slot_events, migration 0063). */
+export async function getPackageSlotEvents(
+  codeId: string,
+  before: string | null,
+): Promise<ApiResult<PackageSlotEventsPage>> {
+  const db = getSupabaseAdmin();
+  let query = db
+    .from("purchase_code_slot_events")
+    .select("id, occurred_at, kind, photo_id, photo_label, used_delta, included_delta, used_after, included_after, actor_id, reason, metadata")
+    .eq("code_id", codeId)
+    .order("occurred_at", { ascending: false })
+    .order("id", { ascending: false })
+    .limit(SLOT_EVENTS_PAGE + 1);
+  if (before) query = query.lt("occurred_at", before);
+  const { data, error } = await query;
+  if (error) return { data: null, error: { message: error.message } };
+  const rows = data ?? [];
+  const page = rows.slice(0, SLOT_EVENTS_PAGE);
+
+  const actorIds = [...new Set(page.map((r) => r.actor_id as string | null).filter((id): id is string => !!id))];
+  const names = new Map<string, string>();
+  if (actorIds.length) {
+    const { data: people } = await db.from("profiles").select("id, display_name").in("id", actorIds);
+    for (const p of people ?? []) if (p.display_name) names.set(p.id as string, p.display_name as string);
+  }
+
+  const events: PackageSlotEvent[] = page.map((r) => {
+    const actorId = (r.actor_id as string | null) ?? null;
+    const meta = (r.metadata ?? {}) as Record<string, unknown>;
+    return {
+      id: r.id as string,
+      occurredAt: r.occurred_at as string,
+      kind: r.kind as string,
+      photoId: (r.photo_id as string | null) ?? null,
+      photoLabel: (r.photo_label as string | null) ?? null,
+      usedDelta: (r.used_delta as number) ?? 0,
+      includedDelta: (r.included_delta as number) ?? 0,
+      usedAfter: (r.used_after as number | null) ?? null,
+      includedAfter: (r.included_after as number | null) ?? null,
+      actorName: actorId ? (names.get(actorId) ?? "Staff") : null,
+      reason: (r.reason as string | null) ?? null,
+      backfill: meta.backfill === true,
+    };
+  });
+  const nextBefore = rows.length > SLOT_EVENTS_PAGE ? (page[page.length - 1]?.occurred_at as string) : null;
+  return { data: { events, nextBefore }, error: null };
+}
+
+const ADJUST_ERRORS: Array<[RegExp, string]> = [
+  [/code not found/i, "NOT_FOUND"],
+  [/code is not active|book already ordered|reason|amount must|only \d+|holds at most|nothing to recount|unknown action/i, "INVALID"],
+];
+
+/** Plain-English versions of the database's refusals. */
+function adjustErrorMessage(message: string): string {
+  if (/code is not active/i.test(message)) return "This pre-paid book isn't active, so its slots can't change.";
+  if (/book already ordered/i.test(message)) return "This book has already been ordered, so its slots can't change.";
+  if (/reason required/i.test(message)) return "Add a reason. It's saved in the slot history.";
+  if (/nothing to recount/i.test(message)) return "Nothing to recount: no used slots are held by deleted pages.";
+  const held = /only (\d+) used slots are held by deleted pages/i.exec(message);
+  if (held) return `Only ${held[1]} used ${held[1] === "1" ? "slot is" : "slots are"} held by deleted pages, so that's the most you can give back.`;
+  const unused = /only (\d+) slots are unused/i.exec(message);
+  if (unused) return `Only ${unused[1]} ${unused[1] === "1" ? "slot is" : "slots are"} unused.`;
+  const max = /holds at most (\d+) pages/i.exec(message);
+  if (max) return `This binding holds at most ${max[1]} pages.`;
+  return message;
+}
+
+/**
+ * An admin adjusts a pre-paid book's slots: give back or take away used slots, add or remove
+ * slots in the book, or recount used slots to the pages in the book now. The database checks the
+ * limits and logs it with the admin and reason (admin_adjust_package_slots, migration 0063).
+ */
+export async function adjustPackageSlots(
+  adminId: string,
+  codeId: string,
+  action: PackageSlotAction,
+  amount: number | null,
+  reason: string,
+): Promise<ApiResult<PackageSlotsResult>> {
+  const db = getSupabaseAdmin();
+  const { data: code, error: codeErr } = await db
+    .from("purchase_codes")
+    .select("binding_id, backs_included")
+    .eq("id", codeId)
+    .maybeSingle();
+  if (codeErr) return { data: null, error: { message: codeErr.message } };
+  if (!code) return { data: null, error: { message: "That pre-paid book wasn't found.", code: "NOT_FOUND" } };
+
+  const { data, error } = await db.rpc("admin_adjust_package_slots", {
+    p_code_id: codeId,
+    p_action: action,
+    p_amount: action === "recount" ? null : amount,
+    p_reason: reason,
+    p_admin_id: adminId,
+    p_max_included: maxIncludedPages(code.binding_id as string, code.backs_included === true),
+  });
+  if (error) {
+    const known = ADJUST_ERRORS.find(([re]) => re.test(error.message));
+    return { data: null, error: { message: adjustErrorMessage(error.message), code: known?.[1] } };
+  }
+  const r = (data ?? {}) as Partial<PackageSlotsResult>;
+  log("info", "Admin adjusted pre-paid book slots", { adminId, codeId, action, amount, result: r });
+  return {
+    data: {
+      includedPages: r.includedPages ?? 0,
+      pagesUsed: r.pagesUsed ?? 0,
+      pagesInBook: r.pagesInBook ?? 0,
+      remaining: r.remaining ?? 0,
+    },
+    error: null,
+  };
 }
