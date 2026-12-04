@@ -1,5 +1,6 @@
 import type { PrintPrefs } from "@/lib/print/settings";
 import type { SeekAlbumState, SeekCheck, SeekDifficulty } from "@/lib/seek/types";
+import type { WordSearchAlbumState, WordSearchRevision, WordSearchSettings } from "@/lib/wordSearch/types";
 import type { PhotoCropRect, StoryChatMessage } from "@/lib/v2/storybookTypes";
 
 /** Wire shapes for the cloud library (signed-in users). Image bytes are never inline. */
@@ -27,6 +28,8 @@ export type LibraryProject = {
   designTheme?: string | null;
   /** Seek & Find game state; difficulty null = not a game book. */
   seek?: SeekAlbumState;
+  /** Word Search settings; null or absent = no word search. */
+  wordSearch?: WordSearchAlbumState;
   createdAt: string;
   updatedAt: string;
 };
@@ -69,6 +72,8 @@ export type LibraryRevision = {
   sourceRevisionId: string | null;
   /** Seek & Find: what the vision check found on this version; null when not checked. */
   seekCheck: SeekCheck | null;
+  /** Word Search: the puzzle printed on this version and where its board is; absent when none. */
+  wordSearch?: WordSearchRevision | null;
   createdAt: string;
   /** Short-lived read URL; refresh via /photos when it expires. */
   url: string;
@@ -137,6 +142,8 @@ export type LibraryProjectPatch = Partial<{
   seekDifficulty: SeekDifficulty | null;
   /** Owner only. The game's title on the front page; empty or null clears it. */
   seekTitle: string | null;
+  /** Owner only. Word Search settings; null turns it off. */
+  wordSearch: WordSearchSettings | null;
 }>;
 
 /** What the client sends after it has PUT the original to the signed upload URL. */

@@ -1122,6 +1122,10 @@ export function V2BookOrderWizard({ onCartCreated }: { onCartCreated?: (cartId: 
         pages.push({ kind: "seek", index: page.index });
         continue;
       }
+      if (page.kind === "wordKey") {
+        pages.push({ kind: "wordKey", index: page.index });
+        continue;
+      }
       if (!page.revisionId) return null;
       pages.push({
         kind: "photo",

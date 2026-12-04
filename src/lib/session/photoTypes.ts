@@ -1,4 +1,5 @@
 import type { PrintPrefs } from "@/lib/print/settings";
+import type { BoardBox, WordSearchPuzzle, WordSearchRevision } from "@/lib/wordSearch/types";
 import type { SeekCheck, SeekDifficulty, SeekItemWithImage } from "@/lib/seek/types";
 import type { GeneratedSheet } from "@/lib/session/types";
 
@@ -26,10 +27,12 @@ export type PhotoColoringGenerateRequest = {
   seekDifficulty?: SeekDifficulty | null;
   /** When the request started (ms since epoch); the Seek & Find redraw is skipped once too much of the time budget is gone. */
   seekStartedAt?: number;
+  /** Word Search: the puzzle to lay onto the page's blank board, and what the words are about. */
+  wordSearch?: { puzzle: WordSearchPuzzle; wordTheme: string | null } | null;
 };
 
-/** A drawn coloring sheet; for a Seek & Find page, also what the check found on it. */
-export type PhotoSheetResult = GeneratedSheet & { seekCheck?: SeekCheck };
+/** A drawn coloring sheet; for a Seek & Find page, also what the check found on it; for a Word Search page, its puzzle and board. */
+export type PhotoSheetResult = GeneratedSheet & { seekCheck?: SeekCheck; wordSearch?: WordSearchRevision };
 
 /** Sent back when a photo that is already upright is offered for a portrait version. */
 export const PHOTO_NOT_LANDSCAPE_MESSAGE = "This photo is already portrait.";
@@ -86,4 +89,6 @@ export type PhotoColoringCorrectRequest = {
   seekItems?: SeekItemWithImage[];
   /** When the request started (ms since epoch); see the generate request. */
   seekStartedAt?: number;
+  /** Word Search: the puzzle on the sheet being edited and its board, so the board is kept blank and refilled. */
+  wordSearch?: { puzzle: WordSearchPuzzle; box: BoardBox } | null;
 };

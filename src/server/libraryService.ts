@@ -33,6 +33,8 @@ import { claimPendingShares, photoAccess, projectAccess, type ProjectAccess } fr
 import { mirrorImageBytes } from "@/lib/photo/mirrorImageServer";
 import { mirrorPhotoCrop, type PhotoCropRect } from "@/lib/v2/storybookTypes";
 import { isSeekDifficulty, type SeekCheck } from "@/lib/seek/types";
+import { parseWordSearchRevision, parseWordSearchSettings } from "@/lib/wordSearch/types";
+import { checkWordSearchSettings } from "@/server/wordSearchService";
 import { checkDesignTheme, sanitizeDesignTheme } from "@/lib/designTheme";
 import { deleteCartsForAlbum } from "@/server/cartsService";
 
@@ -168,6 +170,7 @@ function baseProjectFromRow(row: Row, photoCount: number): Omit<LibraryProject, 
       title: (row.seek_title as string | null) ?? null,
       locked: Boolean(row.seek_locked_at),
     },
+    wordSearch: parseWordSearchSettings(row.word_search),
     createdAt: row.created_at as string,
     updatedAt: row.updated_at as string,
   };
@@ -379,6 +382,27 @@ export async function updateProject(
     if (title === false) return err("Please keep the title under 60 characters.", "INVALID_INPUT");
     update.seek_title = title;
   }
+  if (patch.wordSearch !== undefined) {
+    // Without its own word theme, a word search uses the album's design theme, so one must exist
+    // (the one being saved in this same patch, or the one already stored).
+    let designTheme: string | null = null;
+    if (patch.designTheme !== undefined) {
+      designTheme = typeof patch.designTheme === "string" ? patch.designTheme : null;
+    } else {
+      const { data: current, error: curErr } = await db()
+        .from("library_projects")
+        .select("design_theme")
+        .eq("id", projectId)
+        .eq("user_id", userId)
+        .maybeSingle();
+      if (curErr) return err(curErr.message);
+      if (!current) return NOT_FOUND;
+      designTheme = (current.design_theme as string | null) ?? null;
+    }
+    const checked = checkWordSearchSettings(patch.wordSearch, designTheme);
+    if (checked.error) return err(checked.error.message, checked.error.code === "WORD_THEME_REQUIRED" ? "INVALID_INPUT" : checked.error.code);
+    update.word_search = checked.data;
+  }
   if (patch.name !== undefined) update.name = patch.name.trim() || "Untitled album";
   if (patch.selectedPhotoId !== undefined) update.selected_photo_id = patch.selectedPhotoId;
   if (patch.studioLayout !== undefined) update.studio_layout = patch.studioLayout;
@@ -526,13 +550,14 @@ function revisionFromRow(row: Row, url: string): LibraryRevision {
     orientation: (row.orientation as string | null) ?? null,
     sourceRevisionId: (row.source_revision_id as string | null) ?? null,
     seekCheck: Array.isArray(row.seek_check) ? (row.seek_check as SeekCheck) : null,
+    wordSearch: parseWordSearchRevision(row.word_search),
     createdAt: row.created_at as string,
     url,
   };
 }
 
 /** What sets a version apart from a plain sheet of the uploaded photo. */
-export type RevisionMeta = Partial<Pick<LibraryRevision, "kind" | "orientation" | "sourceRevisionId" | "seekCheck">>;
+export type RevisionMeta = Partial<Pick<LibraryRevision, "kind" | "orientation" | "sourceRevisionId" | "seekCheck" | "wordSearch">>;
 
 function revisionMetaColumns(meta: RevisionMeta | undefined): Row {
   return {
@@ -541,6 +566,7 @@ function revisionMetaColumns(meta: RevisionMeta | undefined): Row {
     ...(meta?.sourceRevisionId ? { source_revision_id: meta.sourceRevisionId } : {}),
     // Saved in the same insert as the version, so the response that carries it has the check ([] for a page with no items).
     ...(meta?.seekCheck ? { seek_check: meta.seekCheck } : {}),
+    ...(meta?.wordSearch ? { word_search: meta.wordSearch } : {}),
   };
 }
 
@@ -1087,6 +1113,7 @@ export async function loadRevisionBytes(
         orientation: (data.orientation as string | null) ?? null,
         sourceRevisionId: (data.source_revision_id as string | null) ?? null,
         seekCheck: Array.isArray(data.seek_check) ? (data.seek_check as SeekCheck) : null,
+        wordSearch: parseWordSearchRevision(data.word_search),
       },
       error: null,
     };

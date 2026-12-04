@@ -28,6 +28,7 @@ export function projectMetaFromLibrary(p: LibraryProject): V2ProjectMeta {
     coverUrl: p.previewUrls?.[0] ?? null,
     designTheme: p.designTheme ?? null,
     seek: p.seek ?? null,
+    wordSearch: p.wordSearch ?? null,
   };
 }
 

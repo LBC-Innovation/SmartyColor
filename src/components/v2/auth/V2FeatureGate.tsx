@@ -29,7 +29,7 @@ export function V2FeatureGate({
   const { user, loading } = useAuth();
   const access = user?.features ?? DEFAULT_FEATURE_ACCESS;
   const allowed = access[feature];
-  const fallback = PRODUCT_FEATURES.find((f) => f.key !== feature && access[f.key]);
+  const fallback = PRODUCT_FEATURES.find((f) => f.href && f.key !== feature && access[f.key]);
   // The studio is the app's front door, so land people on what they can use instead of a notice.
   const redirectTo = !loading && !allowed && feature === "projects" ? fallback?.href : undefined;
 

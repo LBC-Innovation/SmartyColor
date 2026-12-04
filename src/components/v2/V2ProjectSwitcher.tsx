@@ -35,6 +35,7 @@ export function V2ProjectSwitcher({ className }: { className?: string }) {
     setProjectSharedCount,
     setProjectDesignTheme,
     setProjectSeek,
+    setProjectWordSearch,
   } = useV2Studio();
   const toast = useV2Toast();
   const router = useRouter();
@@ -182,6 +183,12 @@ export function V2ProjectSwitcher({ className }: { className?: string }) {
               : (projects.find((p) => p.id === themeTarget.id)?.seek ?? null)
           }
           onSeekSaved={(seek) => setProjectSeek(themeTarget.id, seek)}
+          wordSearch={
+            projects.find((p) => p.id === themeTarget.id)?.role === "contributor"
+              ? undefined
+              : (projects.find((p) => p.id === themeTarget.id)?.wordSearch ?? null)
+          }
+          onWordSearchSaved={(settings) => setProjectWordSearch(themeTarget.id, settings)}
           onClose={() => setThemeTarget(null)}
         />
       ) : null}

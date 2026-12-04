@@ -11,7 +11,9 @@ export type VisionCostOperation =
   /** Seek & Find: checking that a page's hidden items are on it. */
   | "seekVerify"
   /** Seek & Find: redrawing a page because an item was missing. */
-  | "seekRetry";
+  | "seekRetry"
+  /** Word Search: the album's word bank (one small text call per theme and reading level). */
+  | "wordSearchWords";
 
 export type ModelRateSnapshot = {
   modelId: string;

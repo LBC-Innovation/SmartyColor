@@ -70,7 +70,7 @@ export function BookPrintPagePreview({
               <span className="flex h-full w-full items-center justify-center text-xs text-v2-muted">—</span>
             ) : page.kind === "note" ? (
               <BookNotePageArt text={page.text} />
-            ) : page.kind === "seek" ? (
+            ) : page.kind === "seek" || page.kind === "wordKey" ? (
               <BookSeekPageArt previewUrl={page.previewUrl} />
             ) : page.kind === "blank" && page.variant === "lined" ? (
               <BookLinedPageArt />

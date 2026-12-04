@@ -7,6 +7,14 @@ import { useV2Toast } from "@/components/v2/V2Toast";
 import { ThemeField, useThemeEditor } from "@/components/v2/book-packages/ThemeEditor";
 import { ThemeExamples } from "@/components/v2/book-packages/ThemeExamples";
 import { SeekPicker, type SeekChoice } from "@/components/v2/seek/SeekPicker";
+import {
+  WordSearchPicker,
+  draftFromSettings,
+  settingsFromDraft,
+  type WordSearchDraft,
+} from "@/components/v2/wordSearch/WordSearchPicker";
+import { WORD_SEARCH } from "@/content/wordSearch";
+import type { WordSearchSettings } from "@/lib/wordSearch/types";
 import { DESIGN_THEMES } from "@/content/marketing";
 import { REDRAW_ALL, SEEK_STUDIO, SEEK_WIZARD, seekDifficultyLabel } from "@/content/seekAndFind";
 import { isError } from "@/lib/api/client";
@@ -14,6 +22,7 @@ import { formatCredits } from "@/lib/credits/money";
 import { updateProject } from "@/lib/library/client";
 import type { SeekAlbumState } from "@/lib/seek/types";
 import { track } from "@/lib/track";
+import { useAuth } from "@/context/AuthContext";
 
 /** What the studio knows about redrawing every page of the open album. */
 export type RedrawAllPages = {
@@ -41,6 +50,8 @@ export function ThemeModal({
   onSaved,
   seek,
   onSeekSaved,
+  wordSearch,
+  onWordSearchSaved,
   hasPages = false,
   redraw,
   onClose,
@@ -54,12 +65,17 @@ export function ThemeModal({
   seek?: SeekAlbumState | null;
   /** Called with the new game state once the server has it. */
   onSeekSaved?: (seek: SeekAlbumState) => void;
+  /** The album's Word Search settings (null = none); leave out where the studio doesn't know them. */
+  wordSearch?: WordSearchSettings | null;
+  onWordSearchSaved?: (settings: WordSearchSettings | null) => void;
   /** True when the album already has a generated page, so the difficulty can no longer be set. */
   hasPages?: boolean;
   /** Offered inside the open album only, where the pages and the wallet are known. */
   redraw?: RedrawAllPages;
   onClose: () => void;
 }) {
+  // Word Search is behind a per-account switch (admin > customer > Product access).
+  const wordSearchOn = useAuth().user?.features?.wordSearch === true;
   const toast = useV2Toast();
   const [editor, textareaRef] = useThemeEditor({ albumId, initial: theme, where: "settings" });
   const hasText = editor.text.trim().length > 0;
@@ -71,6 +87,28 @@ export function ThemeModal({
   const [lockedNow, setLockedNow] = useState(false);
   const seekLocked = Boolean(seek?.locked) || hasPages || lockedNow;
   const [confirmingOff, setConfirmingOff] = useState(false);
+  const [words, setWords] = useState<WordSearchDraft>(() => draftFromSettings(wordSearch, theme));
+  const [wordsSaving, setWordsSaving] = useState(false);
+  const [wordsError, setWordsError] = useState<string | null>(null);
+
+  async function onSaveWordSearch() {
+    const checked = settingsFromDraft(words, theme);
+    if (checked.error) {
+      setWordsError(checked.error);
+      return;
+    }
+    setWordsSaving(true);
+    setWordsError(null);
+    const res = await updateProject(albumId, { wordSearch: checked.settings });
+    setWordsSaving(false);
+    if (isError(res)) {
+      setWordsError(res.error.message || WORD_SEARCH.saveFailed);
+      return;
+    }
+    track("word_search_selected", { on: checked.settings ? "yes" : "no", grade: checked.settings?.grade ?? -1, where: "settings" });
+    onWordSearchSaved?.(res.data.wordSearch ?? checked.settings);
+    toast.success({ message: WORD_SEARCH.saved });
+  }
   /** Set when the game or the theme was just turned off here, so the redraw is offered up front. */
   const [justTurnedOff, setJustTurnedOff] = useState<"game" | "theme" | null>(null);
   const [confirmingRedraw, setConfirmingRedraw] = useState(false);
@@ -250,6 +288,32 @@ export function ThemeModal({
             {justTurnedOff === "game" && !redraw ? (
               <p className="text-sm text-v2-muted">{REDRAW_ALL.openAlbum}</p>
             ) : null}
+          </section>
+        ) : null}
+        {wordSearch !== undefined && wordSearchOn ? (
+          <section aria-labelledby="word-search-settings" className="space-y-2 border-t border-gray-100 pt-4">
+            <h3 id="word-search-settings" className="text-sm font-semibold text-v2-ink">
+              {WORD_SEARCH.heading}
+            </h3>
+            <WordSearchPicker
+              value={words}
+              albumTheme={theme}
+              error={wordsError}
+              onChange={(next) => {
+                setWords(next);
+                setWordsError(null);
+              }}
+            />
+            <p className="text-xs text-v2-muted">{WORD_SEARCH.note}</p>
+            <button
+              type="button"
+              onClick={() => void onSaveWordSearch()}
+              disabled={wordsSaving}
+              className="v2-btn-primary min-h-11 w-full"
+            >
+              {wordsSaving ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : null}
+              {WORD_SEARCH.save}
+            </button>
           </section>
         ) : null}
         {showRedraw ? (

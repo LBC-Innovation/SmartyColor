@@ -142,6 +142,7 @@ export const AI_ACTION_LABEL: Record<VisionCostOperation, string> = {
   seekLibraryGenerate: "Seek & Find: draw a library item",
   seekVerify: "Seek & Find: check hidden items",
   seekRetry: "Seek & Find: redraw a page",
+  wordSearchWords: "Word Search: word list",
 };
 
 export function aiActionLabel(operation: string): string {

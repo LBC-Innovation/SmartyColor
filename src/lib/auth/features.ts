@@ -1,4 +1,8 @@
-/** Product lines an admin can turn on or off per account. Stored in auth app_metadata.features. */
+/**
+ * Product lines and extras an admin can turn on or off per account. Stored in auth
+ * app_metadata.features. An entry with an `href` is a product line with its own area (nav, home);
+ * one with `href: null` is an extra inside the studio.
+ */
 export const PRODUCT_FEATURES = [
   {
     key: "projects",
@@ -12,13 +16,19 @@ export const PRODUCT_FEATURES = [
     description: "Can write illustrated stories from an album",
     href: "/storybook",
   },
+  {
+    key: "wordSearch",
+    name: "Word Search",
+    description: "Can add word-search puzzles to album pages (spike)",
+    href: null,
+  },
 ] as const;
 
 export type ProductFeature = (typeof PRODUCT_FEATURES)[number]["key"];
 export type FeatureAccess = Record<ProductFeature, boolean>;
 
 /** What an account gets until an admin changes it. Guests get the same. */
-export const DEFAULT_FEATURE_ACCESS: FeatureAccess = { projects: true, storybook: false };
+export const DEFAULT_FEATURE_ACCESS: FeatureAccess = { projects: true, storybook: false, wordSearch: false };
 
 /**
  * Whether story mode is on for everyone, guests included. Marketing (the product card, footer link,
@@ -47,7 +57,7 @@ export function featureLabel(feature: ProductFeature): string {
 
 /** Where the logo and "home" links should land for this account. */
 export function homePathFor(access: FeatureAccess): string {
-  const first = PRODUCT_FEATURES.find((f) => access[f.key]);
+  const first = PRODUCT_FEATURES.find((f) => f.href && access[f.key]);
   return first?.href ?? PRODUCT_FEATURES[0].href;
 }
 

@@ -22,6 +22,8 @@ import {
   SeekNotReadyError,
 } from "@/server/seekPagesService";
 import { startRequestTimer, type RequestTimer } from "@/server/requestTiming";
+import { ensurePhotoPuzzle, getAlbumWordSearch, readRevisionWordSearch } from "@/server/wordSearchService";
+import { WORD_SEARCH_COST_FEATURE, type WordSearchRevision } from "@/lib/wordSearch/types";
 import { addRevisionFromSheet, getAlbumDesignTheme, type RevisionMeta } from "@/server/libraryService";
 import { quoted, recordActivity } from "@/server/activityService";
 import {
@@ -228,7 +230,7 @@ async function handleLibraryMode(
 
   const timer = startRequestTimer("photo-coloring", { mode: body.mode });
   try {
-    const response = await withVisionUser(userId, async () => handleLibraryModeForUser(userId, body, timer));
+    const response = await withVisionUser(userId, async () => handleLibraryModeForUser(userId, body, timer, auth.user.features.wordSearch));
     timer.done({ status: response.status });
     return response;
   } catch (error) {
@@ -241,6 +243,8 @@ async function handleLibraryModeForUser(
   userId: string,
   body: Extract<Body, { mode: "generate-library" | "correct-library" }>,
   timer: RequestTimer,
+  /** The account has the Word Search switch on. */
+  wordSearchAllowed: boolean,
 ) {
   const startedAt = Date.now();
   const kind: SheetUsageKind = body.mode === "generate-library" ? "generation" : "edit";
@@ -356,6 +360,23 @@ async function handleLibraryModeForUser(
     timer.mark("seekItems");
   }
 
+  // Word Search: a new page gets the photo's puzzle (built once from the album's word bank and kept
+  // on the photo); a touch-up keeps the puzzle and board of the version being edited.
+  let newPuzzle: Awaited<ReturnType<typeof ensurePhotoPuzzle>> = null;
+  let editedBoard: WordSearchRevision | null = null;
+  const wordAlbum = await getAlbumWordSearch(record.projectId);
+  if (current) {
+    editedBoard = await readRevisionWordSearch(body.mode === "correct-library" ? body.revisionId : "");
+  } else if (wordAlbum.settings && wordSearchAllowed) {
+    // Word Search is behind a per-account switch; without it new pages are plain.
+    try {
+      newPuzzle = await ensurePhotoPuzzle({ id: record.id, projectId: record.projectId });
+    } catch (error) {
+      return Response.json({ error: error instanceof Error ? error.message : "Couldn't make the word search." }, { status: 422 });
+    }
+    timer.mark("wordSearch");
+  }
+
   const draw = () =>
     current
       ? ai.correctPhotoColoring({
@@ -367,6 +388,7 @@ async function handleLibraryModeForUser(
           pageOrientation: sheetOrientation,
           seekItems,
           seekStartedAt: startedAt,
+          wordSearch: editedBoard ? { puzzle: editedBoard.puzzle, box: editedBoard.box } : null,
         })
       : ai.photoToColoring({
           photoDataUrl: source.dataUrl,
@@ -377,11 +399,14 @@ async function handleLibraryModeForUser(
           seekItems,
           seekDifficulty: album.difficulty,
           seekStartedAt: startedAt,
+          wordSearch: newPuzzle ? { puzzle: newPuzzle, wordTheme: wordAlbum.theme } : null,
         });
   // Everything the game costs (the page, a redraw, the check) is tagged so a book's AI cost can be measured.
   const sheet = seekAlbum
     ? await withVisionFeature(SEEK_COST_FEATURE, record.projectId, draw)
-    : await withVisionAlbum(record.projectId, draw);
+    : newPuzzle || editedBoard
+      ? await withVisionFeature(WORD_SEARCH_COST_FEATURE, record.projectId, draw)
+      : await withVisionAlbum(record.projectId, draw);
 
   timer.mark("model");
 
@@ -436,7 +461,7 @@ async function handleLibraryModeForUser(
       userId,
       { id: record.id, projectId: record.projectId },
       sheet,
-      seekCheck ? { ...meta, seekCheck } : meta,
+      { ...meta, ...(seekCheck ? { seekCheck } : {}), ...(sheet.wordSearch ? { wordSearch: sheet.wordSearch } : {}) },
     );
     timer.mark("store");
   } catch (error) {

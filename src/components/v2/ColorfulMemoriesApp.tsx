@@ -187,6 +187,7 @@ export function ColorfulMemoriesApp() {
     refreshActiveProject,
     setProjectDesignTheme,
     setProjectSeek,
+    setProjectWordSearch,
     upsertProject,
     deleteProject,
     photos,
@@ -1797,6 +1798,8 @@ export function ColorfulMemoriesApp() {
           }}
           seek={activeProject?.role === "contributor" ? null : (activeProject?.seek ?? null)}
           onSeekSaved={(seek) => setProjectSeek(activeProjectId, seek)}
+          wordSearch={activeProject?.role === "contributor" ? undefined : (activeProject?.wordSearch ?? null)}
+          onWordSearchSaved={(settings) => setProjectWordSearch(activeProjectId, settings)}
           hasPages={photos.some((p) => Boolean(activePageVersion(p)))}
           redraw={
             signedIn && activeProject?.role !== "contributor"

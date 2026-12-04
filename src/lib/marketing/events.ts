@@ -39,6 +39,7 @@ export type TrackEventParams = {
   theme_skipped: { where: "wizard" };
   /** A Seek & Find difficulty was chosen in the new-album wizard or the album settings. */
   seek_selected: { difficulty: "easy" | "medium" | "challenging" | "none"; where: "wizard" | "settings" };
+  word_search_selected: { on: "yes" | "no"; grade: number; where: "wizard" | "settings" };
   theme_removed: { where: "settings" };
   theme_rejected: { where: "wizard" | "settings" };
   package_extra_confirmed: { kind: "photos" | "touch_up"; count: number };
@@ -109,6 +110,7 @@ export const VENDOR_EVENT_NAMES: Record<
   theme_set: { ga4: "theme_set", meta: { name: "ThemeSet", custom: true }, pinterest: null, tiktok: null },
   theme_skipped: { ga4: "theme_skipped", meta: { name: "ThemeSkipped", custom: true }, pinterest: null, tiktok: null },
   seek_selected: { ga4: "seek_selected", meta: { name: "SeekSelected", custom: true }, pinterest: null, tiktok: null },
+  word_search_selected: { ga4: "word_search_selected", meta: { name: "WordSearchSelected", custom: true }, pinterest: null, tiktok: null },
   theme_removed: { ga4: "theme_removed", meta: { name: "ThemeRemoved", custom: true }, pinterest: null, tiktok: null },
   theme_rejected: { ga4: "theme_rejected", meta: { name: "ThemeRejected", custom: true }, pinterest: null, tiktok: null },
   package_extra_confirmed: { ga4: "package_extra_confirmed", meta: { name: "PackageExtraConfirmed", custom: true }, pinterest: null, tiktok: null },

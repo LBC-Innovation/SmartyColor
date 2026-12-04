@@ -38,7 +38,12 @@ export type DigitalBookPage =
    * client can never print a list that doesn't match the book. They follow the gift note and lead
    * the photos.
    */
-  | { kind: "seek"; index: number };
+  | { kind: "seek"; index: number }
+  /**
+   * A Word Search answer-key page, 1-based within the key section. Like a Seek & Find front page it
+   * carries no content: the server builds it from the puzzles on the book's printed versions.
+   */
+  | { kind: "wordKey"; index: number };
 
 export type BookPaymentMethod = "stripe" | "credits" | "mixed";
 

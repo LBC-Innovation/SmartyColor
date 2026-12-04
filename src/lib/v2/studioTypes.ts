@@ -1,4 +1,5 @@
 import type { Orientation, PrintPrefs } from "@/lib/print/settings";
+import type { WordSearchSettings } from "@/lib/wordSearch/types";
 import type { PhotoLayout } from "@/lib/photo/orientation";
 import type { SeekAlbumState, SeekCheck } from "@/lib/seek/types";
 import type { GeneratedSheet, SheetVersion } from "@/lib/session/types";
@@ -180,6 +181,8 @@ export type V2ProjectMeta = {
   designTheme?: string | null;
   /** Cloud albums: the Seek & Find game (difficulty null = none). */
   seek?: SeekAlbumState | null;
+  /** Cloud albums: Word Search settings (null = none). */
+  wordSearch?: WordSearchSettings | null;
 };
 
 export type V2ProjectsMeta = {

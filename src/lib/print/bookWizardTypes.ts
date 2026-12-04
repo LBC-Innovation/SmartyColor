@@ -88,11 +88,23 @@ export type BookWizardSeekPage = {
   previewUrl?: string;
 };
 
+/**
+ * A Word Search answer-key page, built by the server from the puzzles on the pages being printed
+ * (see `useWordKey`). It sits after the pictures and counts as a page for the format and the price.
+ */
+export type BookWizardWordKeyPage = {
+  id: string;
+  kind: "wordKey";
+  index: number;
+  previewUrl?: string;
+};
+
 export type BookWizardPage =
   | BookWizardPhotoPage
   | BookWizardBlankPage
   | BookWizardNotePage
-  | BookWizardSeekPage;
+  | BookWizardSeekPage
+  | BookWizardWordKeyPage;
 
 export type BookPagePlan = {
   contentPages: BookWizardPhotoPage[];
