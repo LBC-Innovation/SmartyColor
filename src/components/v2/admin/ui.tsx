@@ -270,13 +270,15 @@ export function DefinitionList({
     <dl className={cn("divide-y divide-gray-100", className)}>
       {items.map((item, i) => (
         <div key={i} className="flex items-start justify-between gap-4 py-2.5">
-          <dt className="shrink-0 text-sm text-v2-navy">
+          {/* The label and its note take what's left; the value keeps its natural width (up to 60%) so
+              numbers stay whole on a phone, and longer text wraps between words. */}
+          <dt className="min-w-0 flex-1 text-sm text-v2-navy">
             {item.label}
             {item.note ? <span className="block text-xs text-v2-muted">{item.note}</span> : null}
           </dt>
           <dd
             className={cn(
-              "min-w-0 text-right text-sm font-semibold tabular-nums [overflow-wrap:anywhere]",
+              "max-w-[60%] shrink-0 text-right text-sm font-semibold tabular-nums [overflow-wrap:break-word]",
               item.tone === "bad" ? "text-red-700" : item.tone === "good" ? "text-emerald-700" : "text-v2-ink",
             )}
           >

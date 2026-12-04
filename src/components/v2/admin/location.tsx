@@ -63,7 +63,7 @@ export function MapPoint({ latitude, longitude }: { latitude: number | null; lon
   if (latitude == null || longitude == null) return <>Unknown</>;
   const url = `https://www.openstreetmap.org/?mlat=${latitude}&mlon=${longitude}#map=11/${latitude}/${longitude}`;
   return (
-    <a href={url} target="_blank" rel="noreferrer noopener" className="inline-flex items-center gap-1 text-v2-link hover:underline">
+    <a href={url} target="_blank" rel="noreferrer noopener" className="inline-flex items-center gap-1 whitespace-nowrap text-v2-link hover:underline">
       {latitude.toFixed(3)}, {longitude.toFixed(3)}
       <ExternalLink className="h-3.5 w-3.5" aria-hidden />
       <span className="sr-only">(opens a map in a new tab)</span>
