@@ -66,6 +66,8 @@ import { ThemeModal } from "@/components/v2/book-packages/ThemeModal";
 import { CancelPackageModal } from "@/components/v2/book-packages/CancelPackageModal";
 import { PACKAGE_CHANGED_EVENT, notifyPackageChanged } from "@/lib/bookPackages/events";
 import { SIGNED_IN_HOME } from "@/components/v2/nav-config";
+import { FIRST_ALBUM_PATH } from "@/lib/v2/firstAlbum";
+import { summarizeLocalLibrary } from "@/lib/v2/migrateLocalLibrary";
 import { isPackageCode, packagePhotosLeft, touchUpsLeft } from "@/lib/bookPackages/allowance";
 import { fillPackageCopy, packageTokens, packageUntouchedNote } from "@/lib/bookPackages/copy";
 import { packageEditNotice } from "@/lib/bookPackages/notices";
@@ -187,6 +189,32 @@ export function ColorfulMemoriesApp() {
     mutatePhotos,
   } = useV2Studio();
   const signedIn = Boolean(user) && cloud;
+
+  // An account with no albums (new, or never made one) starts with the book choice, not an empty
+  // upload area: nothing is created on its behalf. Albums seen earlier in this visit mean the last
+  // one was just removed, and removal already sends the person home.
+  const [sawAlbum, setSawAlbum] = useState(false);
+  if (projects.length > 0 && !sawAlbum) setSawAlbum(true);
+  // An album link (?album=, e.g. one just made by the book choice) opens before the list catches up.
+  const needsFirstAlbum =
+    hydrated && cloud && projects.length === 0 && !sawAlbum && !activeProjectId && !albumLoading && !searchParams.get("album");
+  // Guest pages on this device stay: the studio's banner moves them into the account's first album.
+  const [guestPagesWaiting, setGuestPagesWaiting] = useState(false);
+  useEffect(() => {
+    if (!needsFirstAlbum) return;
+    let alive = true;
+    void summarizeLocalLibrary()
+      .then((local) => local.photos > 0)
+      .catch(() => false)
+      .then((hasGuestPages) => {
+        if (!alive) return;
+        if (hasGuestPages) setGuestPagesWaiting(true);
+        else router.replace(FIRST_ALBUM_PATH);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [needsFirstAlbum, router]);
 
   // A visitor who came from a landing page (gift, birthday, pets) gets their first, empty album
   // named to match, once per visit. Only a placeholder name is replaced, never one they chose.
@@ -813,7 +841,7 @@ export function ColorfulMemoriesApp() {
     return response.blob();
   }
 
-  if (!hydrated) {
+  if (!hydrated || (needsFirstAlbum && !guestPagesWaiting)) {
     return (
       <V2StudioFrame>
         <div className="flex flex-1 items-center justify-center pb-[calc(3.5rem+env(safe-area-inset-bottom))] lg:pb-0">

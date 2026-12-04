@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { HEADER, type LandingIntent } from "@/content/marketing";
 import { V2BrandLogo } from "@/components/v2/ui/V2BrandLogo";
+import { SIGNED_IN_HOME } from "@/components/v2/nav-config";
 import { useAuth } from "@/context/AuthContext";
 import { trackCta } from "@/lib/track";
 import { cn } from "@/lib/cn";
@@ -37,7 +38,7 @@ export function V2MarketingHeader({
         <nav className="flex shrink-0 items-center gap-2 sm:gap-3" aria-label="Account">
           {!loading && user ? (
             <Link
-              href="/studio"
+              href={SIGNED_IN_HOME}
               className="inline-flex min-h-11 items-center px-2 text-sm font-semibold text-v2-link hover:underline"
             >
               {HEADER.signedIn}
