@@ -51,6 +51,79 @@ const ERROR_KIND_LABEL: Record<string, string> = {
   auth: "our AI key was rejected",
 };
 
+/** What each reminder email was, as the History tab names it. `{name}` is the book or album, when known. */
+const EMAIL_LABEL: Record<string, string> = {
+  unfinished_book: "Unfinished book reminder",
+  prepaid_book: "Prepaid book reminder",
+  prepaid_book_again: "Prepaid book follow-up reminder",
+  review_request: "Review request",
+  referral_credit: "Friend sign-up credit notice",
+  welcome_expiry_soon: "Free pages expire in 5 days notice",
+  welcome_expiry_today: "Free pages expire today notice",
+};
+
+function emailEvent(id: string, at: string, label: string, name?: string | null): HistoryEvent {
+  return {
+    id,
+    at,
+    type: "email_sent",
+    description: `Emailed: ${label}${name ? ` for “${name}”` : ""}`,
+    amountCents: null,
+    balanceAfterCents: null,
+    tone: "neutral",
+    source: "email",
+  };
+}
+
+/**
+ * Emails this account was sent: the welcome email and every reminder or notice the daily
+ * lifecycle job sent. A row is only kept when the send went through, so failures don't show.
+ */
+async function emailEvents(
+  userId: string,
+  cartTitles: Map<string, string | null>,
+  orderTitles: Map<string, string | null>,
+): Promise<HistoryEvent[]> {
+  const db = getSupabaseAdmin();
+  const [sent, profile] = await Promise.all([
+    db.from("lifecycle_emails").select("kind, ref_id, sent_at").eq("user_id", userId).order("sent_at", { ascending: false }).limit(500),
+    db.from("profiles").select("welcome_email_sent_at").eq("id", userId).maybeSingle(),
+  ]);
+  if (sent.error) log("warn", "Email history unavailable", { userId, error: sent.error.message });
+
+  const rows = sent.data ?? [];
+  const codeIds = rows.filter((r) => r.kind === "prepaid_book" || r.kind === "prepaid_book_again").map((r) => r.ref_id as string);
+  const albumNames = new Map<string, string | null>();
+  if (codeIds.length) {
+    const { data: codes } = await db.from("purchase_codes").select("id, project_id").in("id", codeIds);
+    const projectIds = [...new Set((codes ?? []).map((c) => c.project_id as string | null).filter((v): v is string => !!v))];
+    const { data: projects } = projectIds.length
+      ? await db.from("library_projects").select("id, name").in("id", projectIds)
+      : { data: [] };
+    const nameOf = new Map((projects ?? []).map((p) => [p.id as string, (p.name as string | null) ?? null]));
+    for (const c of codes ?? []) albumNames.set(c.id as string, nameOf.get(c.project_id as string) ?? null);
+  }
+
+  const events: HistoryEvent[] = [];
+  const welcomeAt = (profile.data as { welcome_email_sent_at?: string | null } | null)?.welcome_email_sent_at;
+  if (welcomeAt) events.push(emailEvent(`email-welcome-${userId}`, welcomeAt, "Welcome email with the free pages offer"));
+
+  for (const r of rows) {
+    const kind = r.kind as string;
+    const ref = r.ref_id as string;
+    const name =
+      kind === "unfinished_book"
+        ? cartTitles.get(ref)
+        : kind === "review_request"
+          ? orderTitles.get(ref)
+          : kind === "prepaid_book" || kind === "prepaid_book_again"
+            ? albumNames.get(ref)
+            : null;
+    events.push(emailEvent(`email-${kind}-${ref}`, r.sent_at as string, EMAIL_LABEL[kind] ?? kind.replace(/_/g, " "), name));
+  }
+  return events;
+}
+
 async function appEvents(userId: string): Promise<ApiResult<{ events: HistoryEvent[]; truncated: boolean; email: string | null }>> {
   const db = getSupabaseAdmin();
   const [authUser, activity, errors, carts, orders, views] = await Promise.all([
@@ -201,6 +274,18 @@ async function appEvents(userId: string): Promise<ApiResult<{ events: HistoryEve
         source: "app",
       });
     }
+  }
+
+  try {
+    events.push(
+      ...(await emailEvents(
+        userId,
+        new Map((carts.data ?? []).map((c) => [c.id as string, (c.title as string | null) ?? null])),
+        new Map((orders.data ?? []).map((o) => [o.id as string, (o.project_title as string | null) ?? null])),
+      )),
+    );
+  } catch (e) {
+    log("warn", "Email history lookup failed", { userId, error: e instanceof Error ? e.message : String(e) });
   }
 
   return { data: { events, truncated: activityRows.length > ACTIVITY_LIMIT || viewRows.length > ACTIVITY_LIMIT, email: user.email ?? null }, error: null };

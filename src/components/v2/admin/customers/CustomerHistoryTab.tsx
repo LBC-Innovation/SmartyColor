@@ -14,7 +14,7 @@ const ZONE = "America/New_York";
 const timeFmt = new Intl.DateTimeFormat("en-US", { timeZone: ZONE, hour: "numeric", minute: "2-digit" });
 const dayFmt = new Intl.DateTimeFormat("en-US", { timeZone: ZONE, weekday: "short", month: "short", day: "numeric", year: "numeric" });
 
-type Filter = "all" | "actions" | "money";
+type Filter = "all" | "actions" | "money" | "emails";
 type Order = "newest" | "oldest";
 
 const MONEY_OR_PROBLEM = new Set(["signup", "checkout_declined", "checkout_abandoned", "checkout_uncredited", "ai_error"]);
@@ -56,7 +56,9 @@ export function CustomerHistoryTab({ user }: { user: AdminUser }) {
     const events =
       filter === "money"
         ? history.events.filter((e) => e.amountCents != null || MONEY_OR_PROBLEM.has(e.type))
-        : filter === "actions"
+        : filter === "emails"
+          ? history.events.filter((e) => e.source === "email")
+          : filter === "actions"
           ? history.events.filter((e) => e.type !== "page_view")
           : history.events;
     const rows = groupHistory(events);
@@ -95,6 +97,7 @@ export function CustomerHistoryTab({ user }: { user: AdminUser }) {
             { id: "all", label: "Everything" },
             { id: "actions", label: "Hide screens" },
             { id: "money", label: "Money and problems" },
+            { id: "emails", label: "Emails" },
           ]}
           value={filter}
           onChange={setFilter}
@@ -139,7 +142,8 @@ export function CustomerHistoryTab({ user }: { user: AdminUser }) {
 
       <p className="text-xs text-v2-muted">
         Times are Eastern. Built from the screens they opened while signed in (recorded from Nov 27, 2026), the
-        app&apos;s activity log, AI errors, book carts and orders, plus card checkouts read live from Stripe
+        app&apos;s activity log, AI errors, book carts and orders, the welcome email and reminder emails we sent (other
+        emails, like order and share emails, aren&apos;t recorded), plus card checkouts read live from Stripe
         {history.truncated ? "; only the latest 2,000 of each are shown" : ""}.
       </p>
     </div>

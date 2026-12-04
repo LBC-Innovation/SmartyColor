@@ -5,7 +5,7 @@ import { formatCredits } from "@/lib/credits/money";
 export type HistoryTone = "good" | "bad" | "warn" | "neutral";
 
 /** Where an event came from, so an admin knows how far to trust it. */
-export type HistorySource = "account" | "app" | "stripe";
+export type HistorySource = "account" | "app" | "stripe" | "email";
 
 export type HistoryEvent = {
   id: string;
