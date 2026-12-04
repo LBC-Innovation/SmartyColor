@@ -16,7 +16,12 @@ import type {
 import type { ActivityFilter, ActivityPage } from "@/lib/activity/types";
 import type { UserHistory } from "@/lib/admin/userHistory";
 import type { CardChargeDetails, CardRefundRequest, CardRefundResult, UserPayments } from "@/lib/payments/types";
-import type { AdminUserAlbums } from "@/lib/admin/userAlbums";
+import type {
+  AdminUserAlbums,
+  PackageSlotAction,
+  PackageSlotEventsPage,
+  PackageSlotsResult,
+} from "@/lib/admin/userAlbums";
 import type { BookCart, BookCartInput, BookCartSummary } from "@/lib/orders/cartTypes";
 import type { AdminPricingData, PriceItem, PriceSku, PrintCostSample } from "@/lib/pricing/types";
 import type { FinanceCost, FinanceCostInput, FinanceReport, FinanceSettings } from "@/lib/finance/types";
@@ -764,6 +769,20 @@ export function adminSetPackagePage(
   include: boolean,
 ): Promise<ApiResult<{ included: boolean; changed: boolean }>> {
   return request(`/admin/package-pages/${photoId}`, { method: "PUT", body: JSON.stringify({ include }) });
+}
+
+/** A pre-paid book's slot history, newest first; `before` pages back. */
+export function adminPackageSlotEvents(codeId: string, before?: string | null): Promise<ApiResult<PackageSlotEventsPage>> {
+  const q = before ? `?before=${encodeURIComponent(before)}` : "";
+  return request<PackageSlotEventsPage>(`/admin/package-slots/${codeId}/events${q}`);
+}
+
+/** Gives back, takes away, adds, removes or recounts a pre-paid book's slots, with a reason. */
+export function adminAdjustPackageSlots(
+  codeId: string,
+  input: { action: PackageSlotAction; amount: number | null; reason: string },
+): Promise<ApiResult<PackageSlotsResult>> {
+  return request<PackageSlotsResult>(`/admin/package-slots/${codeId}`, { method: "POST", body: JSON.stringify(input) });
 }
 
 export function adminUserHistory(userId: string): Promise<ApiResult<UserHistory>> {

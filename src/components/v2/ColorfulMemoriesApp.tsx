@@ -68,7 +68,14 @@ import { PACKAGE_CHANGED_EVENT, notifyPackageChanged } from "@/lib/bookPackages/
 import { SIGNED_IN_HOME } from "@/components/v2/nav-config";
 import { FIRST_ALBUM_PATH } from "@/lib/v2/firstAlbum";
 import { summarizeLocalLibrary } from "@/lib/v2/migrateLocalLibrary";
-import { isPackageCode, packagePhotosLeft, touchUpsLeft } from "@/lib/bookPackages/allowance";
+import {
+  isPackageCode,
+  packageHeldByDeleted,
+  packageMadeIds,
+  packagePhotosLeft,
+  touchUpsLeft,
+} from "@/lib/bookPackages/allowance";
+import type { DeletePagesWarning } from "@/components/v2/V2DeletePagesConfirmModal";
 import { fillPackageCopy, packageTokens, packageUntouchedNote } from "@/lib/bookPackages/copy";
 import { packageEditNotice } from "@/lib/bookPackages/notices";
 import { BOOK_PACKAGES } from "@/content/marketing";
@@ -695,9 +702,70 @@ export function ColorfulMemoriesApp() {
   }
 
   // ---- deleting and selecting -----------------------------------------------------------
+  /**
+   * Deleting a page the package made doesn't give its included photo back, so a page in its place
+   * costs wallet money. The customer has to see and tick that before deleting (Dec 2026: a customer
+   * deleted finished pages to "make room" and ran out of included photos).
+   */
+  function deleteSlotWarning(ids: string[]): DeletePagesWarning | null {
+    if (!pkgCode || pkgCode.bookOrderId) return null;
+    const made = packageMadeIds(pkgCode, ids);
+    if (made.length === 0) return null;
+    const k = made.length;
+    const price = pagePriceCents != null && pagePriceCents > 0 ? formatCredits(pagePriceCents) : null;
+    const tokens = {
+      k,
+      includedPhotos: pkgCode.bundle.includedPages,
+      pagePrice: price,
+      photosLeft: packagePhotosLeft(pkgCode, photos.map((p) => p.id)),
+    };
+    const title = fillPackageCopy(k === 1 ? BOOK_PACKAGES.deleteWarnTitleOne : BOOK_PACKAGES.deleteWarnTitleMany, tokens);
+    const body = price
+      ? fillPackageCopy(k === 1 ? BOOK_PACKAGES.deleteWarnBodyOne : BOOK_PACKAGES.deleteWarnBodyMany, tokens)
+      : BOOK_PACKAGES.deleteWarnBodyNoPrice;
+    let redraw: string | null = null;
+    if (k === 1) {
+      const photo = photos.find((p) => p.id === made[0]);
+      const left = photo ? touchUpsLeft(pkgCode, photo) : null;
+      redraw = fillPackageCopy(BOOK_PACKAGES.deleteWarnRedraw, { touchUpsLeft: left && left > 0 ? left : null });
+    }
+    return {
+      title: title ?? BOOK_PACKAGES.deleteNote,
+      body: body ?? BOOK_PACKAGES.deleteWarnBodyNoPrice,
+      redraw,
+      confirm: price
+        ? (fillPackageCopy(BOOK_PACKAGES.deleteWarnConfirm, { pagePrice: price }) ?? BOOK_PACKAGES.deleteWarnConfirmNoPrice)
+        : BOOK_PACKAGES.deleteWarnConfirmNoPrice,
+    };
+  }
+
+  /**
+   * The add-credit modal's note about the package. With every included photo used it says why a
+   * page now costs money, including the photos pages the customer deleted are still holding.
+   */
+  function addCreditPackageNote(pkg: NonNullable<typeof pkgCode>): string | null {
+    const photosLeft = packagePhotosLeft(pkg, photos.map((p) => p.id));
+    const bindingNameLower = String(pkgTokens?.bindingNameLower ?? "");
+    if (!pkg.bookOrderId && photosLeft === 0 && pagePriceCents != null && pagePriceCents > 0) {
+      const held = packageHeldByDeleted(pkg);
+      const usedUp = fillPackageCopy(BOOK_PACKAGES.addCreditNoteUsedUp, {
+        includedPhotos: pkg.bundle.includedPages,
+        bindingNameLower,
+        heldByDeleted: held > 0 ? held : null,
+        pagePrice: formatCredits(pagePriceCents),
+      });
+      if (usedUp) return usedUp;
+    }
+    return packageUntouchedNote({ bindingNameLower, photosLeft, ordered: Boolean(pkg.bookOrderId) });
+  }
+
   const deletion = useV2LibraryDeletion({
-    // A package's included slot is never freed by deleting its photo: say so before it happens.
-    note: (ids) => (pkgCode && ids.some((id) => pkgCode.photos[id]) ? BOOK_PACKAGES.deleteNote : null),
+    // A page that came in already made frees its slot when deleted; say so (the warning covers the rest).
+    note: (ids) =>
+      pkgCode && !pkgCode.bookOrderId && packageMadeIds(pkgCode, ids).length === 0 && ids.some((id) => pkgCode.photos[id])
+        ? BOOK_PACKAGES.deleteNoteBroughtIn
+        : null,
+    warning: deleteSlotWarning,
   });
   const [arrangeOpen, setArrangeOpen] = useState(false);
   const [bulk, setBulk] = useState<"move" | "download" | null>(null);
@@ -1663,15 +1731,7 @@ export function ColorfulMemoriesApp() {
           returnPath="/studio"
           shortfallCents={addCreditFor || null}
           shortfallFor={pkgCode ? BOOK_PACKAGES.addCreditFor[2] : "these pages"}
-          packageNote={
-            pkgCode
-              ? packageUntouchedNote({
-                  bindingNameLower: String(pkgTokens?.bindingNameLower ?? ""),
-                  photosLeft: packagePhotosLeft(pkgCode, photos.map((p) => p.id)),
-                  ordered: Boolean(pkgCode.bookOrderId),
-                })
-              : null
-          }
+          packageNote={pkgCode ? addCreditPackageNote(pkgCode) : null}
         />
       ) : null}
       {sheetCredits.addCreditModal}

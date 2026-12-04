@@ -1,8 +1,20 @@
 "use client";
 
-import { useEffect } from "react";
-import { Trash2 } from "lucide-react";
+import { useEffect, useId, useState } from "react";
+import { AlertTriangle, Trash2 } from "lucide-react";
 import { V2ModalActions } from "@/components/v2/ui/V2Modal";
+
+/**
+ * A cost the customer must see before deleting: pages their book package already paid for. The
+ * delete button stays off until they tick `confirm`.
+ */
+export type DeletePagesWarning = {
+  title: string;
+  body: string;
+  /** A cheaper way to get a different drawing, if there is one. */
+  redraw?: string | null;
+  confirm: string;
+};
 
 type V2DeletePagesConfirmModalProps = {
   open: boolean;
@@ -10,8 +22,9 @@ type V2DeletePagesConfirmModalProps = {
   onConfirm: () => void;
   onCancel: () => void;
   busy?: boolean;
-  /** A plain note under the question (a package album's included slot stays used). */
+  /** A plain note under the question (e.g. a brought-in page frees its slot). */
   note?: string | null;
+  warning?: DeletePagesWarning | null;
 };
 
 export function V2DeletePagesConfirmModal({
@@ -21,7 +34,18 @@ export function V2DeletePagesConfirmModal({
   onCancel,
   busy,
   note,
+  warning,
 }: V2DeletePagesConfirmModalProps) {
+  const checkId = useId();
+  const [understood, setUnderstood] = useState(false);
+  // Each time the dialog opens, the box starts unticked.
+  const [openedFor, setOpenedFor] = useState(open);
+  if (open !== openedFor) {
+    setOpenedFor(open);
+    if (open) setUnderstood(false);
+  }
+  const blocked = Boolean(warning) && !understood;
+
   useEffect(() => {
     if (!open) return;
     function onKeyDown(event: KeyboardEvent) {
@@ -64,17 +88,45 @@ export function V2DeletePagesConfirmModal({
               {pageCount === 1 ? "This photo and its coloring page" : "These photos and their coloring pages"}{" "}
               will be deleted for good. This can&apos;t be undone.
             </p>
-            {note ? (
+            {note && !warning ? (
               <p className="mt-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">{note}</p>
             ) : null}
           </div>
         </div>
 
+        {warning ? (
+          <div className="mx-5 mt-2 rounded-2xl border-2 border-amber-400 bg-amber-50 px-4 py-3 sm:mx-7" role="alert">
+            <p className="flex items-start gap-2 text-base font-semibold leading-snug text-amber-950">
+              <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-amber-600" aria-hidden />
+              {warning.title}
+            </p>
+            <p className="mt-1.5 text-sm leading-relaxed text-amber-950">{warning.body}</p>
+            {warning.redraw ? <p className="mt-1.5 text-sm leading-relaxed text-amber-900">{warning.redraw}</p> : null}
+            <label htmlFor={checkId} className="mt-3 flex cursor-pointer items-start gap-2 text-sm font-medium text-amber-950">
+              <input
+                id={checkId}
+                type="checkbox"
+                className="mt-0.5 h-4 w-4 shrink-0 cursor-pointer accent-amber-600"
+                checked={understood}
+                disabled={busy}
+                onChange={(e) => setUnderstood(e.target.checked)}
+              />
+              {warning.confirm}
+            </label>
+          </div>
+        ) : null}
+
         <V2ModalActions className="pt-5">
           <button type="button" disabled={busy} onClick={onCancel} className="v2-modal-btn v2-modal-btn--secondary">
             Cancel
           </button>
-          <button type="button" disabled={busy} onClick={onConfirm} className="v2-modal-btn v2-modal-btn--danger">
+          <button
+            type="button"
+            disabled={busy || blocked}
+            title={blocked ? "Tick the box above first" : undefined}
+            onClick={onConfirm}
+            className="v2-modal-btn v2-modal-btn--danger"
+          >
             <Trash2 className="h-5 w-5" aria-hidden />
             Delete {pageCount === 1 ? "photo" : `${pageCount} photos`}
           </button>

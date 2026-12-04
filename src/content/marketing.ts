@@ -1986,6 +1986,23 @@ export const BOOK_PACKAGES = {
   deleteNote:
     "This photo's included slot stays used. Deleting it won't give the page back to your book, so you can't add another included photo in its place.",
   deleteNoteExtra: "This is an extra page, so nothing in your book package changes.",
+  // Deleting a page the package made: its included photo is spent and doesn't come back.
+  deleteWarnTitleOne: "This page used 1 of your {includedPhotos} included photos",
+  deleteWarnTitleMany: "These pages used {k} of your {includedPhotos} included photos",
+  deleteWarnBodyOne:
+    "Deleting it won't give that photo back. A new page in its place costs {pagePrice} from your wallet balance.[[ You have {photosLeft} included photos left.]]",
+  deleteWarnBodyMany:
+    "Deleting them won't give those photos back. New pages in their place cost {pagePrice} each from your wallet balance.[[ You have {photosLeft} included photos left.]]",
+  deleteWarnBodyNoPrice:
+    "Deleting won't give those included photos back, so new pages in their place cost extra from your wallet balance.",
+  deleteWarnRedraw: "Want a different drawing? Open the page and redraw it instead[[ ({touchUpsLeft} free Creative Touch-Ups left)]].",
+  deleteWarnConfirm: "I understand a replacement page costs {pagePrice}",
+  deleteWarnConfirmNoPrice: "I understand a replacement page costs extra",
+  deleteNoteBroughtIn: "This page came into your book already made, so deleting it frees its spot for another photo.",
+  // The add-credit modal when every included photo is used.
+  addCreditNoteUsedUp:
+    "All {includedPhotos} included photos in your {bindingNameLower} are used[[, {heldByDeleted} by pages you deleted]]. New pages are {pagePrice} each from your wallet balance. The printing is still paid for.",
+  meterUsedByDeleted: "{heldByDeleted} used by pages you deleted",
   restIncluded: "included in your book",
   editInfoOne: "1 free Creative Touch-Up left on this page. After that, {editPrice} each from your wallet balance.",
   editInfoMany: "{touchUpsLeft} of {editsEach} free Creative Touch-Ups left on this page.",

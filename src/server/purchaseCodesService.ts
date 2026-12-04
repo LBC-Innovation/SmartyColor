@@ -591,7 +591,7 @@ export async function getAlbumPurchaseCode(actorId: string, projectId: string): 
   }
   const { data: uses, error: usesError } = await db()
     .from("purchase_code_photos")
-    .select("photo_id, generations_used, portraits_used")
+    .select("photo_id, generations_used, portraits_used, brought_in")
     .eq("code_id", row.id as string);
   if (usesError) return { data: null, error: { message: usesError.message } };
   const photos: AlbumPurchaseCode["photos"] = {};
@@ -599,6 +599,7 @@ export async function getAlbumPurchaseCode(actorId: string, projectId: string): 
     photos[u.photo_id as string] = {
       generationsUsed: u.generations_used as number,
       portraitsUsed: u.portraits_used as number,
+      broughtIn: u.brought_in === true,
     };
   }
   // Pages outside the code that were paid for here, so the studio doesn't ask for them again.
