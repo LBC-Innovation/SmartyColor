@@ -33,6 +33,7 @@ import type {
   BookWizardBlankPage,
   BookWizardNotePage,
   BookWizardSeekPage,
+  BookWizardWordKeyPage,
   BookWizardPage,
   BookWizardPhotoPage,
 } from "@/lib/print/bookWizardTypes";
@@ -295,18 +296,19 @@ function NoteTile({ page }: { page: BookWizardNotePage }) {
 }
 
 /** A Seek & Find front page: fixed at the front, drawn by the server from the items hidden in the book. */
-function SeekTile({ page, index }: { page: BookWizardSeekPage; index: number }) {
+function SeekTile({ page, index }: { page: BookWizardSeekPage | BookWizardWordKeyPage; index: number }) {
+  const key = page.kind === "wordKey";
   return (
     <div className="relative flex flex-col overflow-hidden rounded-xl border border-v2-primary/40 bg-white shadow-sm">
       <div className="relative aspect-[8.5/11] w-full bg-white">
         <BookSeekPageArt previewUrl={page.previewUrl} />
         <PageNumber index={index} />
         <span className="absolute inset-x-1.5 bottom-1.5 rounded-md bg-slate-700/80 px-1.5 py-0.5 text-center text-[10px] font-semibold text-white">
-          Seek &amp; Find
+          {key ? "Answer key" : "Seek & Find"}
         </span>
       </div>
       <p className="flex h-10 items-center justify-center border-t border-gray-100 px-2 text-center text-[11px] text-v2-muted">
-        Lists the items found in your pages
+        {key ? "Answers to the word searches in your pages" : "Lists the items found in your pages"}
       </p>
     </div>
   );
@@ -445,6 +447,7 @@ export function BookPageThumbnailGrid({
                 onLift,
               };
               if (page.kind === "note" || page.kind === "seek") return null;
+              if (page.kind === "wordKey") return <SeekTile key={page.id} page={page} index={i + offset} />;
               if (page.kind === "photo") {
                 return (
                   <SortablePhotoTile
@@ -482,7 +485,7 @@ export function BookPageThumbnailGrid({
               <BookPageImageFill page={p} binding={binding} />
             ) : p.kind === "blank" ? (
               <BlankArt page={p} />
-            ) : p.kind === "seek" ? (
+            ) : p.kind === "seek" || p.kind === "wordKey" ? (
               <BookSeekPageArt previewUrl={p.previewUrl} />
             ) : (
               <BookNotePageArt text={p.text} />

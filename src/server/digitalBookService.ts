@@ -1,4 +1,5 @@
 import "server-only";
+import { renderWordKeyPages, wordKeyPlanForPages } from "@/server/wordKeyService";
 import type { ApiResult } from "@/lib/api/types";
 import { INSUFFICIENT_CREDITS_CODE } from "@/lib/credits/pricing";
 import { normalizeGiftNote } from "@/lib/orders/giftNote";
@@ -76,6 +77,11 @@ export function parsePages(input: unknown, maxPages = DIGITAL_FORMAT.maxPages): 
       const leading = pages.every((page) => page.kind === "note" || page.kind === "seek" || (page.kind === "blank" && page.back === true));
       if (p.index !== seekSoFar + 1 || !leading) return null;
       pages.push({ kind: "seek", index: seekSoFar + 1 });
+    } else if (p.kind === "wordKey") {
+      // Answer-key pages carry no content, only their place; numbered 1, 2, 3 in order.
+      const soFar = pages.filter((page) => page.kind === "wordKey").length;
+      if (p.index !== soFar + 1) return null;
+      pages.push({ kind: "wordKey", index: soFar + 1 });
     } else if (p.kind === "photo") {
       if (typeof p.revisionId !== "string" || !p.revisionId) return null;
       const rotation = typeof p.rotation === "number" ? p.rotation : 0;
@@ -148,6 +154,31 @@ export async function buildPdf(
     }
   }
 
+  // Word Search answer keys: worked out from the puzzles on the printed versions, and refused when
+  // the count the customer saw no longer matches (a page was remade since).
+  const wordKeyCount = pages.filter((page) => page.kind === "wordKey").length;
+  let wordKeyImages: string[] = [];
+  {
+    const planned = await wordKeyPlanForPages(
+      userId,
+      pages.flatMap((page, i) => (page.kind === "photo" ? [{ revisionId: page.revisionId, pageNumber: i + 1 }] : [])),
+    );
+    if (planned.error) return { data: null, error: planned.error };
+    if (planned.data!.pageCount !== wordKeyCount) {
+      return {
+        data: null,
+        error: { message: "The answer key for this book has changed. Please review your book again.", code: "WORD_KEY_PAGES_CHANGED" },
+      };
+    }
+    if (wordKeyCount > 0) {
+      try {
+        wordKeyImages = await renderWordKeyPages(planned.data!);
+      } catch {
+        return { data: null, error: { message: "The answer key couldn't be prepared." } };
+      }
+    }
+  }
+
   const sheetKey = (page: PhotoBookPage) => `${page.revisionId}:${page.rotation % 180}:${page.fit ?? "framed"}`;
   const unique = new Map<string, PhotoBookPage>();
   for (const page of pages) {
@@ -186,6 +217,8 @@ export async function buildPdf(
         ? { pageKind: "note", text: page.text, printPrefs: BOOK_PREFS }
         : page.kind === "seek"
           ? seekPages[page.index - 1]
+          : page.kind === "wordKey"
+            ? { image: wordKeyImages[page.index - 1], printPrefs: BOOK_PREFS, rotation: 0 }
           : {
               image: images.get(sheetKey(page))!,
               printPrefs: BOOK_PREFS,

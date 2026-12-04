@@ -1,6 +1,7 @@
 "use client";
 
 import type { SeekAlbumState } from "@/lib/seek/types";
+import type { WordSearchSettings } from "@/lib/wordSearch/types";
 import {
   createContext,
   useCallback,
@@ -110,6 +111,8 @@ type V2StudioContextValue = {
   setProjectDesignTheme: (projectId: string, designTheme: string | null) => void;
   /** Remember an album's Seek & Find game after it was saved on the server. */
   setProjectSeek: (projectId: string, seek: SeekAlbumState) => void;
+  /** Remember an album's Word Search settings after they were saved on the server. */
+  setProjectWordSearch: (projectId: string, wordSearch: WordSearchSettings | null) => void;
   /** The album's first page was generated: its Seek & Find difficulty is fixed from now on. */
   lockProjectSeek: (projectId: string) => void;
   /** Cloud only: after a photo is copied into another album, add that album or refresh its count. */
@@ -990,6 +993,10 @@ export function V2StudioProvider({ children }: { children: ReactNode }) {
     setProjects((prev) => prev.map((p) => (p.id === projectId ? { ...p, seek } : p)));
   }, []);
 
+  const setProjectWordSearch = useCallback((projectId: string, wordSearch: WordSearchSettings | null) => {
+    setProjects((prev) => prev.map((p) => (p.id === projectId ? { ...p, wordSearch } : p)));
+  }, []);
+
   const lockProjectSeek = useCallback((projectId: string) => {
     setProjects((prev) =>
       prev.map((p) => {
@@ -1035,6 +1042,7 @@ export function V2StudioProvider({ children }: { children: ReactNode }) {
       setProjectSharedCount,
       setProjectDesignTheme,
       setProjectSeek,
+      setProjectWordSearch,
       lockProjectSeek,
       upsertProject,
       photos,
@@ -1081,6 +1089,7 @@ export function V2StudioProvider({ children }: { children: ReactNode }) {
       setProjectSharedCount,
       setProjectDesignTheme,
       setProjectSeek,
+      setProjectWordSearch,
       lockProjectSeek,
       upsertProject,
       photos,

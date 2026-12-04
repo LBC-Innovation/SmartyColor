@@ -63,6 +63,7 @@ import type { AlbumPurchaseCode } from "@/lib/purchaseCodes/types";
 import { usePriceList } from "@/lib/pricing/usePriceList";
 import { track, trackBookStarted, trackPurchaseOnce } from "@/lib/track";
 import { useSeekFront } from "@/components/v2/book-order/useSeekFront";
+import { useWordKey } from "@/components/v2/book-order/useWordKey";
 import { nextSeekRejection, seekNotSettledMessage } from "@/lib/seek/orderRejection";
 
 /** Extra fields the studio keeps with a saved cart. The server stores `state` as it is. */
@@ -114,7 +115,9 @@ export function proofPageKey(page: BookWizardPage): string {
       ? JSON.stringify([page.id, page.variant ?? "plain"])
       : page.kind === "seek"
         ? JSON.stringify(["seek", page.index, page.previewUrl?.slice(-64) ?? ""])
-        : JSON.stringify(["note", page.text]);
+        : page.kind === "wordKey"
+          ? JSON.stringify(["wordKey", page.index, page.previewUrl?.slice(-64) ?? ""])
+          : JSON.stringify(["note", page.text]);
 }
 
 /**
@@ -197,7 +200,12 @@ export function useBookOrder({
   /** Wording only: the studio says it's a game, or the server found front pages for it. */
   const isSeekBook = seekEnabled || seekFront.seekPages.length > 0 || seekFront.data?.difficulty != null;
   const seekPages = seekFront.seekPages;
-  const contentPages = useMemo<BookWizardPage[]>(() => [...seekPages, ...photoPages], [seekPages, photoPages]);
+  // Word Search answer keys go after the pictures (numbering ignores a gift note: spike).
+  const wordKey = useWordKey({ enabled: signedIn, pages: photoPages, leadingPages: seekPages.length, blankBacks });
+  const contentPages = useMemo<BookWizardPage[]>(
+    () => [...seekPages, ...photoPages, ...wordKey.keyPages],
+    [seekPages, photoPages, wordKey.keyPages],
+  );
   const contentCount = contentPages.length;
   const recommendedFormat = bestFitFormat(contentCount, blankBacks);
   const bindingId: BookFormatId = chosenBindingId ?? recommendedFormat;
@@ -901,6 +909,10 @@ export function useBookOrder({
         pages.push({ kind: "seek", index: page.index });
         continue;
       }
+      if (page.kind === "wordKey") {
+        pages.push({ kind: "wordKey", index: page.index });
+        continue;
+      }
       if (!page.revisionId) return null;
       pages.push({
         kind: "photo",
@@ -990,6 +1002,10 @@ export function useBookOrder({
     if (placing) return false;
     setError(null);
     setSeekStuck(false);
+    if (!wordKey.settled) {
+      setError("We're still preparing your answer key. Try again in a moment.");
+      return false;
+    }
     if (!seekFront.settled) {
       setError(seekNotSettledMessage({ isSeekBook, failed: seekFront.failed }));
       return false;

@@ -1,0 +1,22 @@
+/** Customer copy for Word Search (spike): the wizard step and the album settings. */
+export const WORD_SEARCH = {
+  heading: "Add a Word Search",
+  intro: "Your people hold up a word-search puzzle in the middle of every page. We pick the words and build the puzzle.",
+  groupLabel: "Word Search",
+  off: { title: "No word search", sub: "Just coloring pages." },
+  on: { title: "Add a word search", sub: "A puzzle on every page, made for your reader." },
+  wordsLabel: "What should the words be about?",
+  useAlbumTheme: "Same as the album theme",
+  albumThemeSub: (theme: string) => `Words about “${theme}”.`,
+  ownTheme: "Something else",
+  ownThemePlaceholder: "Christmas, dinosaurs, our beach trip…",
+  needsTheme: "Tell us what the words should be about.",
+  gradeLabel: "Reading level",
+  gradeHint: "Younger readers get a smaller grid with words that only go across and down.",
+  answerKey: "Add an answer key at the back of the book",
+  answerKeySub: "Up to 6 puzzles' answers per page. Each answer-key page counts as a page of your book.",
+  note: "Pages you've already made keep their look until you redraw them.",
+  save: "Save word search",
+  saved: "Word search saved.",
+  saveFailed: "We couldn't save the word search. Please try again.",
+} as const;

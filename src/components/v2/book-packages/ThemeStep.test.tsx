@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const updateProject = vi.fn();
 vi.mock("@/lib/library/client", () => ({ updateProject: (...args: unknown[]) => updateProject(...args) }));
 vi.mock("@/lib/track", () => ({ track: vi.fn() }));
+vi.mock("@/context/AuthContext", () => ({ useAuth: () => ({ user: null }) }));
 // The theme examples and editor fetch and animate; this test is about the game choice.
 vi.mock("@/components/v2/book-packages/ThemeExamples", () => ({ ThemeExamples: () => null }));
 vi.mock("@/components/v2/book-packages/WizardProgress", () => ({ WizardProgress: () => null }));

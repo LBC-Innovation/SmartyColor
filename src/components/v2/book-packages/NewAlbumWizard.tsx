@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { WordSearchSettings } from "@/lib/wordSearch/types";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { V2StudioFrame } from "@/components/v2/V2Chrome";
 import { useV2Toast } from "@/components/v2/V2Toast";
@@ -252,6 +253,7 @@ export function NewAlbumWizard() {
     theme: string | null;
     seek: SeekDifficulty | null;
     seekLocked: boolean;
+    wordSearch: WordSearchSettings | null;
   } | null>(null);
   useEffect(() => {
     if (step !== "theme" || authLoading) return;
@@ -273,6 +275,7 @@ export function NewAlbumWizard() {
         name: found.name,
         theme: found.designTheme ?? null,
         seek: found.seek?.difficulty ?? null,
+        wordSearch: found.wordSearch ?? null,
         seekLocked: Boolean(found.seek?.locked),
       });
     });
@@ -362,6 +365,8 @@ export function NewAlbumWizard() {
         flow={flow}
         onSeekSaved={(seek) => studio.setProjectSeek(themeAlbum.id, seek)}
         onThemeSaved={(theme) => studio.setProjectDesignTheme(themeAlbum.id, theme)}
+        initialWordSearch={themeAlbum.wordSearch}
+        onWordSearchSaved={(settings) => studio.setProjectWordSearch(themeAlbum.id, settings)}
         onDone={(saved) => {
           markThemeDecided(themeAlbum.id);
           if (saved) toast.success({ message: DESIGN_THEMES.saved });

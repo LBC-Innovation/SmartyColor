@@ -18,6 +18,10 @@ export async function PATCH(request: Request, { params }: Params) {
   if (body.seekTitle !== undefined && body.seekTitle !== null && typeof body.seekTitle !== "string") {
     return jsonError("That title isn't text.", 422, "INVALID_INPUT");
   }
+  // Word Search is behind a per-account switch. Turning it off is always allowed.
+  if (body.wordSearch !== undefined && body.wordSearch !== null && !auth.user.features.wordSearch) {
+    return jsonError("Word Search isn't turned on for this account.", 403, "FEATURE_DISABLED");
+  }
   const result = await library.updateProject(auth.user.id, id, body);
   if (result.error?.code === "NOT_FOUND") return jsonError(result.error.message, 404, "NOT_FOUND");
   if (result.error?.code === library.SEEK_LOCKED_CODE) return jsonError(result.error.message, 409, library.SEEK_LOCKED_CODE);

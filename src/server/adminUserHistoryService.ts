@@ -42,6 +42,7 @@ const OPERATION_LABEL: Record<string, string> = {
   seekLibraryGenerate: "drawing a Seek & Find item",
   seekVerify: "checking Seek & Find items",
   seekRetry: "redrawing a Seek & Find page",
+  wordSearchWords: "making a word-search word list",
 };
 
 const ERROR_KIND_LABEL: Record<string, string> = {
