@@ -24,6 +24,20 @@ Example: 60 coloring pages + 1 seek front page + 12 word-search puzzles (2 key p
 
 Over the limit, the Walgreens card in the format picker is greyed out with "Walgreens binds up to 73 pages plus the covers, you have N", and the checkout blocks with the same reason.
 
+## File size limit: 10 MB
+
+Walgreens Document Printing refuses an upload over 10 MB. To fit, the Walgreens PDF stores each inside page as pure black and white (1-bit) at 300 PPI, and re-saves the front cover as a JPEG at quality 82.
+
+| Book | Size |
+| --- | --- |
+| First test book, 16 pages, full-color pages (before this change) | 14.3 MB, refused |
+| Same book, 1-bit pages | 2.2 MB (about 107 KB a page, cover about 0.5 MB) |
+| Estimate for 73 pages | about 8.5 to 9.5 MB, depending on how busy the drawings are |
+
+- If a finished PDF is still over 10 MB, the purchase is blocked before charging ("This book is too large for Walgreens to accept...", `FILE_TOO_LARGE`).
+- Orders saved before this change are rebuilt the next time they're downloaded, and the smaller copy replaces the stored one.
+- Still to check on paper: very light gray detail turns into pure black or white. The Seek and find front page and the word-search keys have small text, so look at those printed.
+
 ## Where it shows up
 
 - `/studio/new`: "Print locally at Walgreens" card. It starts an album like "Print as you go"; that album's book order then opens with Walgreens chosen (remembered in this browser only).

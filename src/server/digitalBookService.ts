@@ -8,6 +8,7 @@ import {
   DIGITAL_FORMAT,
   WALGREENS_COVER_PAGES,
   WALGREENS_FORMAT,
+  WALGREENS_MAX_FILE_BYTES,
   walgreensPageLimitMessage,
 } from "@/lib/print/bookBindings";
 import { normalizeCoverDesign } from "@/lib/print/bookCover";
@@ -25,6 +26,7 @@ import {
 import { defaultPrintPrefs, type PrintPrefs } from "@/lib/print/settings";
 import { getSupabaseAdmin } from "@/lib/supabase/service";
 import { revisionDataUrlById } from "@/server/libraryImages";
+import { compactCoverJpeg, prepareInteriorSheet } from "@/server/printSheets";
 import { createOrGetAnswerKey, newAnswerKeyToken, prepareSeekForOrder } from "@/server/seekAnswerKeysService";
 import {
   SeekFrontError,
@@ -391,6 +393,29 @@ export function decodeCoverJpeg(input: unknown): Uint8Array | null {
 }
 
 /**
+ * The Walgreens PDF: inside pages as pure ink and paper at 300 PPI (a coloring page looks the
+ * same, and a whole book stays under Walgreens' upload limit), between the color covers.
+ */
+async function buildWalgreensPdf(
+  userId: string,
+  pages: DigitalBookPage[],
+  options: { seek: { plan: SeekFrontPlan; qrUrl: string | null } | null; frontJpeg: Uint8Array; backgroundColor: string },
+): Promise<ApiResult<Uint8Array>> {
+  const built = await buildPdf(userId, pages, {
+    seek: options.seek,
+    prepareSheet: (dataUrl, page) =>
+      prepareInteriorSheet(dataUrl, { rotation: page.rotation, fit: page.fit, gutterIn: 0, bleedIn: 0 }, { bits: 1 }),
+  });
+  if (built.error) return built;
+  try {
+    const frontJpeg = await compactCoverJpeg(options.frontJpeg);
+    return { data: await wrapWithCovers(built.data!, { frontJpeg, backgroundColor: options.backgroundColor }), error: null };
+  } catch {
+    return { data: null, error: { message: "We couldn't add your cover to the book. Please try again." } };
+  }
+}
+
+/**
  * Validate a Walgreens book's pages: the usual manifest rules, at most `WALGREENS_FORMAT.maxPages`
  * inside pages (75 sheets less the two covers), and no blank backs (Walgreens prints one side).
  */
@@ -450,13 +475,23 @@ export async function createWalgreensBookOrder(input: {
   const seek = await prepareSeekForOrder({ userId: input.userId, orderId, pages, token: seekToken });
   if (seek.error) return { data: null, error: seek.error };
 
-  const built = await buildPdf(input.userId, pages, { seek: seek.data });
+  const built = await buildWalgreensPdf(input.userId, pages, {
+    seek: seek.data,
+    frontJpeg,
+    backgroundColor: coverDesign.backgroundColor,
+  });
   if (built.error) return { data: null, error: built.error };
-  let pdf: Uint8Array;
-  try {
-    pdf = await wrapWithCovers(built.data!, { frontJpeg, backgroundColor: coverDesign.backgroundColor });
-  } catch {
-    return { data: null, error: { message: "We couldn't add your cover to the book. Please try again." } };
+  const pdf = built.data!;
+  if (pdf.byteLength > WALGREENS_MAX_FILE_BYTES) {
+    // Walgreens would refuse the upload, so don't charge for it.
+    log("warn", "Walgreens book over the upload limit", { userId: input.userId, pageCount: pages.length, bytes: pdf.byteLength });
+    return {
+      data: null,
+      error: {
+        message: "This book is too large for Walgreens to accept. Please remove a few pages and try again.",
+        code: "FILE_TOO_LARGE",
+      },
+    };
   }
 
   // The cover image is kept so a lost PDF can be rebuilt with it; the PDF is a convenience copy.
@@ -541,10 +576,15 @@ export async function getDigitalOrderPdf(
   const title = (data.project_title as string | null)?.trim() || "coloring-book";
 
   const storedPath = data.digital_pdf_path as string | null;
+  const isWalgreens = data.price_sku === WALGREENS_PRICE_SKU;
   if (storedPath) {
     try {
       const obj = await getObjectBytes(storedPath);
-      return { data: { bytes: obj.bytes, title }, error: null };
+      // A Walgreens copy saved before its pages were packed small is too big to upload there:
+      // rebuild it (and save the smaller one over it) instead.
+      if (!isWalgreens || obj.bytes.byteLength <= WALGREENS_MAX_FILE_BYTES) {
+        return { data: { bytes: obj.bytes, title }, error: null };
+      }
     } catch {
       /* fall through and rebuild */
     }
@@ -554,19 +594,31 @@ export async function getDigitalOrderPdf(
   if (!pages) return { data: null, error: { message: "This order has no saved pages." } };
   const seek = await prepareSeekForOrder({ userId, orderId, pages });
   if (seek.error) return { data: null, error: seek.error };
-  const built = await buildPdf(userId, pages, { seek: seek.data });
-  if (built.error) return { data: null, error: built.error };
-  if (data.price_sku === WALGREENS_PRICE_SKU) {
+  if (isWalgreens) {
     // A Walgreens book: put the saved color covers back around the pages.
+    let frontJpeg: Uint8Array;
     try {
-      const cover = await getObjectBytes(coverJpegPath(userId, orderId));
-      const design = normalizeCoverDesign(data.cover_design);
-      const bytes = await wrapWithCovers(built.data!, { frontJpeg: new Uint8Array(cover.bytes), backgroundColor: design.backgroundColor });
-      return { data: { bytes, title }, error: null };
+      frontJpeg = new Uint8Array((await getObjectBytes(coverJpegPath(userId, orderId))).bytes);
     } catch (e) {
       log("error", "Walgreens book cover could not be restored", { userId, orderId, error: e instanceof Error ? e.message : String(e) });
       return { data: null, error: { message: "Your book's cover couldn't be prepared. Please contact us." } };
     }
+    const rebuilt = await buildWalgreensPdf(userId, pages, {
+      seek: seek.data,
+      frontJpeg,
+      backgroundColor: normalizeCoverDesign(data.cover_design).backgroundColor,
+    });
+    if (rebuilt.error) return { data: null, error: rebuilt.error };
+    const bytes = rebuilt.data!;
+    if (storedPath) {
+      // Keep the rebuilt copy so the next download is quick again; the download works either way.
+      void putObject(storedPath, bytes, "application/pdf", { actorId: userId, source: "book_order" }).catch((e) =>
+        log("warn", "Walgreens book PDF could not be saved again", { userId, orderId, error: e instanceof Error ? e.message : String(e) }),
+      );
+    }
+    return { data: { bytes, title }, error: null };
   }
+  const built = await buildPdf(userId, pages, { seek: seek.data });
+  if (built.error) return { data: null, error: built.error };
   return { data: { bytes: built.data!, title }, error: null };
 }

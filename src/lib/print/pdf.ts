@@ -39,7 +39,7 @@ import { layoutSeekFrontPage } from "@/lib/seek/frontLayout";
 export type PdfGrayImage = {
   width: number;
   height: number;
-  bitsPerComponent: 4 | 8;
+  bitsPerComponent: 1 | 4 | 8;
   deflated: Uint8Array;
 };
 

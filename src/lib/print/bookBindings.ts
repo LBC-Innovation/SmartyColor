@@ -136,6 +136,11 @@ export const DIGITAL_FORMAT: BookBindingSpec = {
  * (photo.walgreens.com, December 2026). Our PDF spends two of them on the color covers.
  */
 export const WALGREENS_MAX_SHEETS = 75;
+/**
+ * Walgreens Document Printing refuses an upload over 10 MB ("Max file size is 10MB",
+ * photo.walgreens.com, December 2026). Counted in decimal megabytes, the smaller reading.
+ */
+export const WALGREENS_MAX_FILE_BYTES = 10_000_000;
 /** Front and back cover pages added around the inside pages of a Walgreens PDF. */
 export const WALGREENS_COVER_PAGES = 2;
 

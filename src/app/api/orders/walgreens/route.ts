@@ -37,7 +37,13 @@ export async function POST(request: Request) {
 
   const code = result.error?.code;
   if (code === INSUFFICIENT_CREDITS_CODE) return jsonError(result.error!.message, 402, code);
-  if (code === "INVALID_PAGES" || code === "PAGE_LIMIT" || code === "INVALID_STORE" || code === "INVALID_COVER") {
+  if (
+    code === "INVALID_PAGES" ||
+    code === "PAGE_LIMIT" ||
+    code === "INVALID_STORE" ||
+    code === "INVALID_COVER" ||
+    code === "FILE_TOO_LARGE"
+  ) {
     return jsonError(result.error!.message, 400, code);
   }
   if (code === "NOT_ON_SALE") return jsonError(result.error!.message, 409, code);
