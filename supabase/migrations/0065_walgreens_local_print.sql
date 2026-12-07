@@ -1,4 +1,4 @@
--- Same Day Print with Walgreens (spike, NOT APPLIED until the owner approves it).
+-- Same Day Print with Walgreens. Applied to production 2026-12-07.
 --
 -- The customer buys a print-ready PDF of their book from us (this fee), then uploads it to
 -- Walgreens Document Printing and pays Walgreens for printing on Walgreens' own site. We never
