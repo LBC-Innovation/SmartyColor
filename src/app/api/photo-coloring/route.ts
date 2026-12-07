@@ -370,7 +370,10 @@ async function handleLibraryModeForUser(
   } else if (wordAlbum.settings && wordSearchAllowed) {
     // Word Search is behind a per-account switch; without it new pages are plain.
     try {
-      newPuzzle = await ensurePhotoPuzzle({ id: record.id, projectId: record.projectId });
+      // Tagged like the drawing, so the word-list call counts toward this album's Word Search cost.
+      newPuzzle = await withVisionFeature(WORD_SEARCH_COST_FEATURE, record.projectId, () =>
+        ensurePhotoPuzzle({ id: record.id, projectId: record.projectId }),
+      );
     } catch (error) {
       return Response.json({ error: error instanceof Error ? error.message : "Couldn't make the word search." }, { status: 422 });
     }
