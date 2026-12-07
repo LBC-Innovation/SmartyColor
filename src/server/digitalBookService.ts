@@ -4,7 +4,17 @@ import type { ApiResult } from "@/lib/api/types";
 import { INSUFFICIENT_CREDITS_CODE } from "@/lib/credits/pricing";
 import { normalizeGiftNote } from "@/lib/orders/giftNote";
 import type { DigitalBookPage } from "@/lib/orders/types";
-import { DIGITAL_FORMAT } from "@/lib/print/bookBindings";
+import {
+  DIGITAL_FORMAT,
+  WALGREENS_COVER_PAGES,
+  WALGREENS_FORMAT,
+  WALGREENS_MAX_FILE_BYTES,
+  walgreensPageLimitMessage,
+} from "@/lib/print/bookBindings";
+import { normalizeCoverDesign } from "@/lib/print/bookCover";
+import { isJpeg, wrapWithCovers } from "@/lib/print/localPrintPdf";
+import { WALGREENS_PRICE_SKU } from "@/lib/walgreens/fee";
+import { pickupStoreFromInput } from "@/lib/walgreens/types";
 import {
   sheetsToPdf,
   type PdfBlankPage,
@@ -16,6 +26,7 @@ import {
 import { defaultPrintPrefs, type PrintPrefs } from "@/lib/print/settings";
 import { getSupabaseAdmin } from "@/lib/supabase/service";
 import { revisionDataUrlById } from "@/server/libraryImages";
+import { compactCoverJpeg, prepareInteriorSheet } from "@/server/printSheets";
 import { createOrGetAnswerKey, newAnswerKeyToken, prepareSeekForOrder } from "@/server/seekAnswerKeysService";
 import {
   SeekFrontError,
@@ -317,30 +328,226 @@ export async function createDigitalBookOrder(input: {
   }
 
   if (seek.data) {
-    // The printed QR code points at this token. A miss is retried; if it still fails, the stored PDF
-    // (which carries a QR code with no key behind it) is dropped so the next download rebuilds the
-    // book with a working key.
-    let keyError: string | null = null;
-    for (let attempt = 0; attempt < 3; attempt++) {
-      if (attempt > 0) await new Promise((resolve) => setTimeout(resolve, 400 * attempt));
-      const key = await createOrGetAnswerKey({ orderId, userId: input.userId, pages, plan: seek.data.plan, token: seekToken });
-      keyError = key.error ? key.error.message : null;
-      if (!keyError) break;
-    }
-    if (keyError) {
-      log("error", "Seek answer key could not be stored", { userId: input.userId, orderId, error: keyError });
-      if (storedPath) {
-        const { error: clearError } = await db.from("book_orders").update({ digital_pdf_path: null }).eq("id", orderId);
-        if (clearError) {
-          log("error", "Digital PDF without an answer key could not be unlinked", { userId: input.userId, orderId, error: clearError.message });
-        } else {
-          await removeObjects([storedPath], { actorId: input.userId, source: "cleanup" }).catch(() => undefined);
-        }
-      }
-    }
+    await storeSeekAnswerKey({ userId: input.userId, orderId, pages, plan: seek.data.plan, token: seekToken, storedPath });
   }
 
   log("info", "Digital book ordered", { userId: input.userId, orderId, pageCount: pages.length });
+  return {
+    data: data as { orderId: string; creditsBalanceCents: number; creditsAppliedCents: number },
+    error: null,
+  };
+}
+
+/**
+ * The printed QR code points at this token. A miss is retried; if it still fails, the stored PDF
+ * (which carries a QR code with no key behind it) is dropped so the next download rebuilds the
+ * book with a working key.
+ */
+async function storeSeekAnswerKey(input: {
+  userId: string;
+  orderId: string;
+  pages: DigitalBookPage[];
+  plan: SeekFrontPlan;
+  token: string;
+  storedPath: string | null;
+}) {
+  const db = getSupabaseAdmin();
+  const { userId, orderId, pages, plan, token, storedPath } = input;
+  let keyError: string | null = null;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    if (attempt > 0) await new Promise((resolve) => setTimeout(resolve, 400 * attempt));
+    const key = await createOrGetAnswerKey({ orderId, userId, pages, plan, token });
+    keyError = key.error ? key.error.message : null;
+    if (!keyError) break;
+  }
+  if (keyError) {
+    log("error", "Seek answer key could not be stored", { userId, orderId, error: keyError });
+    if (storedPath) {
+      const { error: clearError } = await db.from("book_orders").update({ digital_pdf_path: null }).eq("id", orderId);
+      if (clearError) {
+        log("error", "Digital PDF without an answer key could not be unlinked", { userId, orderId, error: clearError.message });
+      } else {
+        await removeObjects([storedPath], { actorId: userId, source: "cleanup" }).catch(() => undefined);
+      }
+    }
+  }
+}
+
+// ---- Same Day Print with Walgreens ----------------------------------------------------------
+
+/** Biggest front cover image accepted from the browser (it is drawn at 200 PPI, well under this). */
+export const WALGREENS_COVER_MAX_BYTES = 3 * 1024 * 1024;
+
+function coverJpegPath(userId: string, orderId: string) {
+  return `${userId}/_orders/${orderId}-cover.jpg`;
+}
+
+/** A data URL or bare base64 string to JPEG bytes; null when it isn't a JPEG of a sane size. */
+export function decodeCoverJpeg(input: unknown): Uint8Array | null {
+  if (typeof input !== "string" || !input) return null;
+  const base64 = input.startsWith("data:") ? (/^data:image\/jpeg;base64,([A-Za-z0-9+/=]+)$/.exec(input)?.[1] ?? "") : input;
+  if (!base64 || base64.length > Math.ceil((WALGREENS_COVER_MAX_BYTES * 4) / 3) + 4) return null;
+  const bytes = new Uint8Array(Buffer.from(base64, "base64"));
+  if (bytes.length === 0 || bytes.length > WALGREENS_COVER_MAX_BYTES || !isJpeg(bytes)) return null;
+  return bytes;
+}
+
+/**
+ * The Walgreens PDF: inside pages as pure ink and paper at 300 PPI (a coloring page looks the
+ * same, and a whole book stays under Walgreens' upload limit), between the color covers.
+ */
+async function buildWalgreensPdf(
+  userId: string,
+  pages: DigitalBookPage[],
+  options: { seek: { plan: SeekFrontPlan; qrUrl: string | null } | null; frontJpeg: Uint8Array; backgroundColor: string },
+): Promise<ApiResult<Uint8Array>> {
+  const built = await buildPdf(userId, pages, {
+    seek: options.seek,
+    prepareSheet: (dataUrl, page) =>
+      prepareInteriorSheet(dataUrl, { rotation: page.rotation, fit: page.fit, gutterIn: 0, bleedIn: 0 }, { bits: 1 }),
+  });
+  if (built.error) return built;
+  try {
+    const frontJpeg = await compactCoverJpeg(options.frontJpeg);
+    return { data: await wrapWithCovers(built.data!, { frontJpeg, backgroundColor: options.backgroundColor }), error: null };
+  } catch {
+    return { data: null, error: { message: "We couldn't add your cover to the book. Please try again." } };
+  }
+}
+
+/**
+ * Validate a Walgreens book's pages: the usual manifest rules, at most `WALGREENS_FORMAT.maxPages`
+ * inside pages (75 sheets less the two covers), and no blank backs (Walgreens prints one side).
+ */
+export function parseWalgreensPages(input: unknown): ApiResult<DigitalBookPage[]> {
+  if (Array.isArray(input)) {
+    const tooMany = walgreensPageLimitMessage(input.length);
+    if (tooMany) return { data: null, error: { message: tooMany, code: "PAGE_LIMIT" } };
+  }
+  const pages = parsePages(input, WALGREENS_FORMAT.maxPages);
+  if (!pages || pages.some((p) => p.kind === "blank" && p.back === true)) {
+    return { data: null, error: { message: "Add at least one coloring page to the book.", code: "INVALID_PAGES" } };
+  }
+  return { data: pages, error: null };
+}
+
+/**
+ * Buy the Same Day Print with Walgreens file: our fee only, from the wallet in one step, like the
+ * print-at-home PDF. Walgreens charges the customer for printing on its own site. The PDF (color
+ * covers around the inside pages) is built first, so a page that can't be read costs nothing.
+ */
+export async function createWalgreensBookOrder(input: {
+  userId: string;
+  contactEmail: string;
+  projectTitle: string;
+  pages: unknown;
+  coverJpeg: unknown;
+  coverDesign: unknown;
+  store: unknown;
+}): Promise<ApiResult<{ orderId: string; creditsBalanceCents: number; creditsAppliedCents: number }>> {
+  const parsed = parseWalgreensPages(input.pages);
+  if (parsed.error) return parsed;
+  const pages = parsed.data!;
+  const store = pickupStoreFromInput(input.store);
+  if (!store) return { data: null, error: { message: "Choose a Walgreens store first.", code: "INVALID_STORE" } };
+  const frontJpeg = decodeCoverJpeg(input.coverJpeg);
+  if (!frontJpeg) return { data: null, error: { message: "We couldn't read your cover. Please try again.", code: "INVALID_COVER" } };
+  const coverDesign = normalizeCoverDesign(input.coverDesign);
+
+  const db = getSupabaseAdmin();
+  const [price, { data: profile, error: profileError }] = await Promise.all([
+    chargeableCents(WALGREENS_PRICE_SKU),
+    db.from("profiles").select("credits_balance").eq("id", input.userId).maybeSingle(),
+  ]);
+  if (price.error) return { data: null, error: { message: "This option isn't available right now.", code: "NOT_ON_SALE" } };
+  if (price.data <= 0) return { data: null, error: { message: "This option isn't available right now.", code: "NOT_ON_SALE" } };
+  if (profileError) return { data: null, error: { message: profileError.message } };
+  if (!profile) return { data: null, error: { message: "User profile not found" } };
+  if ((profile.credits_balance as number) < price.data) {
+    return {
+      data: null,
+      error: { message: "Your wallet balance isn't enough for this book.", code: INSUFFICIENT_CREDITS_CODE },
+    };
+  }
+
+  const orderId = crypto.randomUUID();
+  const seekToken = newAnswerKeyToken();
+  const seek = await prepareSeekForOrder({ userId: input.userId, orderId, pages, token: seekToken });
+  if (seek.error) return { data: null, error: seek.error };
+
+  const built = await buildWalgreensPdf(input.userId, pages, {
+    seek: seek.data,
+    frontJpeg,
+    backgroundColor: coverDesign.backgroundColor,
+  });
+  if (built.error) return { data: null, error: built.error };
+  const pdf = built.data!;
+  if (pdf.byteLength > WALGREENS_MAX_FILE_BYTES) {
+    // Walgreens would refuse the upload, so don't charge for it.
+    log("warn", "Walgreens book over the upload limit", { userId: input.userId, pageCount: pages.length, bytes: pdf.byteLength });
+    return {
+      data: null,
+      error: {
+        message: "This book is too large for Walgreens to accept. Please remove a few pages and try again.",
+        code: "FILE_TOO_LARGE",
+      },
+    };
+  }
+
+  // The cover image is kept so a lost PDF can be rebuilt with it; the PDF is a convenience copy.
+  const coverPath = coverJpegPath(input.userId, orderId);
+  const path = pdfPath(input.userId, orderId);
+  const stored: string[] = [];
+  try {
+    await putObject(coverPath, frontJpeg, "image/jpeg", { actorId: input.userId, source: "book_order" });
+    stored.push(coverPath);
+  } catch (e) {
+    log("warn", "Walgreens cover could not be stored", { userId: input.userId, orderId, error: e instanceof Error ? e.message : String(e) });
+  }
+  let storedPath: string | null = null;
+  try {
+    await putObject(path, pdf, "application/pdf", { actorId: input.userId, source: "book_order" });
+    storedPath = path;
+    stored.push(path);
+  } catch (e) {
+    log("warn", "Walgreens book PDF could not be stored", { userId: input.userId, orderId, error: e instanceof Error ? e.message : String(e) });
+  }
+  if (!stored.includes(coverPath) && !storedPath) {
+    // Neither copy is saved, so the book could never be downloaded again: don't charge for it.
+    return { data: null, error: { message: "We couldn't save your book. Please try again." } };
+  }
+
+  const { data, error } = await db.rpc("purchase_local_print_book", {
+    p_user_id: input.userId,
+    p_order_id: orderId,
+    p_email: input.contactEmail,
+    p_title: input.projectTitle,
+    p_page_count: pages.length + WALGREENS_COVER_PAGES,
+    p_pages: pages,
+    p_pdf_path: storedPath,
+    p_store: store,
+    p_cover_design: coverDesign,
+  });
+
+  if (error) {
+    if (stored.length) void removeObjects(stored, { actorId: input.userId, source: "cleanup" }).catch(() => undefined);
+    if (error.message.includes("insufficient credits")) {
+      return {
+        data: null,
+        error: { message: "Your wallet balance isn't enough for this book.", code: INSUFFICIENT_CREDITS_CODE },
+      };
+    }
+    if (error.message.includes("not on sale") || error.message.includes("price not configured")) {
+      return { data: null, error: { message: "This option isn't available right now.", code: "NOT_ON_SALE" } };
+    }
+    return { data: null, error: { message: error.message } };
+  }
+
+  if (seek.data) {
+    await storeSeekAnswerKey({ userId: input.userId, orderId, pages, plan: seek.data.plan, token: seekToken, storedPath });
+  }
+
+  log("info", "Walgreens book ordered", { userId: input.userId, orderId, pageCount: pages.length });
   return {
     data: data as { orderId: string; creditsBalanceCents: number; creditsAppliedCents: number },
     error: null,
@@ -354,7 +561,7 @@ export async function getDigitalOrderPdf(
 ): Promise<ApiResult<{ bytes: Uint8Array; title: string }>> {
   const { data, error } = await getSupabaseAdmin()
     .from("book_orders")
-    .select("project_title, status, fulfillment, digital_pages, digital_pdf_path")
+    .select("project_title, status, fulfillment, digital_pages, digital_pdf_path, price_sku, cover_design")
     .eq("id", orderId)
     .eq("user_id", userId)
     .is("deleted_at", null)
@@ -369,10 +576,15 @@ export async function getDigitalOrderPdf(
   const title = (data.project_title as string | null)?.trim() || "coloring-book";
 
   const storedPath = data.digital_pdf_path as string | null;
+  const isWalgreens = data.price_sku === WALGREENS_PRICE_SKU;
   if (storedPath) {
     try {
       const obj = await getObjectBytes(storedPath);
-      return { data: { bytes: obj.bytes, title }, error: null };
+      // A Walgreens copy saved before its pages were packed small is too big to upload there:
+      // rebuild it (and save the smaller one over it) instead.
+      if (!isWalgreens || obj.bytes.byteLength <= WALGREENS_MAX_FILE_BYTES) {
+        return { data: { bytes: obj.bytes, title }, error: null };
+      }
     } catch {
       /* fall through and rebuild */
     }
@@ -382,6 +594,30 @@ export async function getDigitalOrderPdf(
   if (!pages) return { data: null, error: { message: "This order has no saved pages." } };
   const seek = await prepareSeekForOrder({ userId, orderId, pages });
   if (seek.error) return { data: null, error: seek.error };
+  if (isWalgreens) {
+    // A Walgreens book: put the saved color covers back around the pages.
+    let frontJpeg: Uint8Array;
+    try {
+      frontJpeg = new Uint8Array((await getObjectBytes(coverJpegPath(userId, orderId))).bytes);
+    } catch (e) {
+      log("error", "Walgreens book cover could not be restored", { userId, orderId, error: e instanceof Error ? e.message : String(e) });
+      return { data: null, error: { message: "Your book's cover couldn't be prepared. Please contact us." } };
+    }
+    const rebuilt = await buildWalgreensPdf(userId, pages, {
+      seek: seek.data,
+      frontJpeg,
+      backgroundColor: normalizeCoverDesign(data.cover_design).backgroundColor,
+    });
+    if (rebuilt.error) return { data: null, error: rebuilt.error };
+    const bytes = rebuilt.data!;
+    if (storedPath) {
+      // Keep the rebuilt copy so the next download is quick again; the download works either way.
+      void putObject(storedPath, bytes, "application/pdf", { actorId: userId, source: "book_order" }).catch((e) =>
+        log("warn", "Walgreens book PDF could not be saved again", { userId, orderId, error: e instanceof Error ? e.message : String(e) }),
+      );
+    }
+    return { data: { bytes, title }, error: null };
+  }
   const built = await buildPdf(userId, pages, { seek: seek.data });
   if (built.error) return { data: null, error: built.error };
   return { data: { bytes: built.data!, title }, error: null };

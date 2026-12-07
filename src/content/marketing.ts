@@ -2129,3 +2129,63 @@ export const DESIGN_THEMES = {
   modalSave: "Save theme",
   modalRemove: "Remove theme",
 };
+
+/**
+ * Same Day Print with Walgreens (behind the per-account "Print locally" switch). Two payments, always said
+ * plainly: ours for the book file, Walgreens' for printing. Never a Walgreens price, never a
+ * promised pickup time. Walgreens' form options are from photo.walgreens.com, December 2026.
+ */
+/** "Print locally": the partner-neutral steps before a print partner is chosen. */
+export const LOCAL_PRINT_COPY = {
+  modalTitle: "Print locally",
+  modalIntro: "Choose a print partner, then find a store near you to pick up your book.",
+  partnerLabel: "Print partner",
+  partnerPlaceholder: "Choose a print partner",
+  continueButton: "Continue",
+  rowLabel: "Print partner",
+  findPartner: "Find a local print partner",
+  choosePartner: "Choose a local print partner.",
+  formatBasis: "Our fee for the book file. The print partner charges for printing.",
+  formatPrintingExtra: "+ printing at the store",
+};
+
+export const WALGREENS_COPY = {
+  /** The card on /studio/new ("Start with the book"). */
+  newAlbumTitle: "Print locally",
+  newAlbumPriceUnit: " book file",
+  newAlbumLines: [
+    "Make your pages, then get one print-ready file",
+    "Print it and pick it up at a local print partner near you",
+    "The print partner charges separately for printing",
+  ],
+  newAlbumNote: "Each new page uses a little of your wallet balance, like Print as you go.",
+  newAlbumNoteGuest: "Create a free account to save your pages and buy the file.",
+  newAlbumButton: "Print locally",
+  twoPayments: "You pay us for the print-ready book file. Walgreens charges you separately for printing when you check out on their site.",
+  storeHeading: "Find a Walgreens near you",
+  storeIntro: "Enter your zip code to see nearby stores with a photo department.",
+  storeRepickNote: "You'll pick this store again on the Walgreens site. We can't choose it for you there.",
+  storeSample: "Sample stores for testing. These are not real places.",
+  storeNone: "No Walgreens with a photo department was found near that zip code. Try a wider search.",
+  instructionsTitle: "Print your book at Walgreens",
+  buyingHeading: "What you're buying from us",
+  buyingBody: "A print-ready PDF of your book: your color cover, your coloring pages in black and white, and a color back cover.",
+  printingBody: "Printing is paid to Walgreens on their site. Their price depends on the options you pick there.",
+  storeHeadingPicked: "Your store",
+  stepsHeading: "On the Walgreens site",
+  steps: [
+    "Choose Document Printing.",
+    "Upload the PDF you just downloaded.",
+    "Pick 8.5 x 11 paper and wirebound.",
+    "Pick single-sided.",
+    "Pick either paper Walgreens offers.",
+    "Pick color, so your covers print in color. The coloring pages are black and white either way.",
+    "Choose your store and check the pickup time before you pay.",
+  ],
+  pickupNote: "Same-day pickup is offered only at some stores and isn't guaranteed. Check the estimated pickup time in the Walgreens checkout.",
+  payButton: "Buy book file",
+  handoffButton: "Download and continue to Walgreens",
+  popupBlocked: "Your browser blocked the Walgreens tab.",
+  openWalgreens: "Open Walgreens",
+  redownload: "You can download the file again anytime from My orders.",
+};

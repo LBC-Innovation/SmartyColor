@@ -19,6 +19,7 @@ import {
   storeAddress,
   storeCover,
   storeFormat,
+  localPrintAlbum,
 } from "@/components/v2/studio/order/bookOrderStorage";
 import { useAuth } from "@/context/AuthContext";
 import * as api from "@/lib/api/client";
@@ -40,8 +41,10 @@ import {
   PRINT_BINDING_IDS,
   getBookFormat,
   withBlankBacks,
+  isBookFormatId,
   isDigitalFormat,
   isPrintBindingId,
+  isWalgreensFormat,
   type BookBindingId,
   type BookFormatId,
 } from "@/lib/print/bookBindings";
@@ -61,6 +64,21 @@ import { readStoredQuoteShippingZip } from "@/lib/print/quoteShippingZip";
 import { unitPriceCents } from "@/lib/credits/pricing";
 import type { AlbumPurchaseCode } from "@/lib/purchaseCodes/types";
 import { usePriceList } from "@/lib/pricing/usePriceList";
+import type { ApiResult } from "@/lib/api/types";
+import { walgreensFeeCents } from "@/lib/walgreens/fee";
+import { pickupStoreFromInput, WALGREENS_FALLBACK_URL, type WalgreensStore } from "@/lib/walgreens/types";
+
+/** The Walgreens file's front cover goes up with the order, so it is drawn a little smaller than print. */
+const WALGREENS_COVER_PPI = 200;
+
+function blobToDataUrl(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => (typeof reader.result === "string" ? resolve(reader.result) : reject(new Error("read failed")));
+    reader.onerror = () => reject(reader.error ?? new Error("read failed"));
+    reader.readAsDataURL(blob);
+  });
+}
 import { track, trackBookStarted, trackPurchaseOnce } from "@/lib/track";
 import { useSeekFront } from "@/components/v2/book-order/useSeekFront";
 import { useWordKey } from "@/components/v2/book-order/useWordKey";
@@ -86,6 +104,8 @@ type StudioCartState = BookCartState & {
   linedBacks?: boolean;
   /** True once the customer picked what goes on the back of each page themselves. */
   backsChosen?: boolean;
+  /** Same Day Print with Walgreens: the store picked (shown again on the instructions screen). */
+  pickupStore?: WalgreensStore | null;
 };
 
 /** What goes on the back of each printed page. */
@@ -97,6 +117,8 @@ type CoverChoices = { title: boolean; layout: boolean };
 export type PlacedOrder = {
   orderId: string;
   digital: boolean;
+  /** Same Day Print with Walgreens: the store picked and where "continue to Walgreens" goes. */
+  walgreens: { store: WalgreensStore; handoffUrl: string } | null;
   totalCents: number | null;
   email: string | null;
   title: string;
@@ -163,6 +185,10 @@ export function useBookOrder({
   const codeAlbumId = purchaseCode ? projectId : null;
   const prices = usePriceList();
   const digitalCents = useMemo(() => unitPriceCents(prices, "book.digital"), [prices]);
+  /** Our fee for the Walgreens file; null hides the option (switch off, unpriced or not billable). */
+  // Print locally is a per-account switch; guests never see it.
+  const walgreensOn = user?.features?.walgreensLocal === true;
+  const walgreensCents = useMemo(() => walgreensFeeCents(prices, walgreensOn), [prices, walgreensOn]);
   const signedIn = Boolean(user);
 
   // ---- picture fit -----------------------------------------------------------
@@ -210,6 +236,14 @@ export function useBookOrder({
   const recommendedFormat = bestFitFormat(contentCount, blankBacks);
   const bindingId: BookFormatId = chosenBindingId ?? recommendedFormat;
   const isDigital = isDigitalFormat(bindingId);
+  const isWalgreens = isWalgreensFormat(bindingId);
+  /** The book has a front and back cover to design and check: printed books and the Walgreens file. */
+  const hasCover = !isDigital || isWalgreens;
+  /** The binding the cover is drawn for: the Walgreens book is wirebound, so it keeps the coil's wider spine margin. */
+  const coverBindingId: BookBindingId = isWalgreens || bindingId === "digital" ? "coil_bound" : bindingId;
+
+  // ---- Walgreens pickup store -------------------------------------------------------
+  const [pickupStore, setPickupStore] = useState<WalgreensStore | null>(null);
   /** The format's limits in pages the customer arranges (see `withBlankBacks`). */
   const binding = getBookFormat(bindingId, blankBacks);
   /** Each format's limits as the customer counts pages, with the blank-backs choice applied. */
@@ -582,6 +616,15 @@ export function useBookOrder({
 
   const selectedQuote: BindingQuote | null = chosenBindingId == null
     ? null
+    : isWalgreens
+    ? {
+        totalCents: walgreensCents,
+        printCents: null,
+        shippingCents: null,
+        taxCents: null,
+        loading: prices == null,
+        error: prices != null && walgreensCents == null ? "Same Day Print with Walgreens isn't available right now." : null,
+      }
     : isDigital
     ? { totalCents: digitalCents, printCents: null, shippingCents: null, taxCents: null, loading: digitalCents == null, error: null }
     : printQuote;
@@ -632,11 +675,18 @@ export function useBookOrder({
         ? null
         : (result.data.find((c) => c.projectId === projectId && isSavedCart(c)) ?? null);
       setAlbumLookup({ projectId, cartId: found?.id ?? null });
+      // An album started from the "Print locally" card opens its book on Walgreens, unless it
+      // already has a saved book (that restores the customer's own pick).
+      const localPrint = !found && !api.isError(result) && walgreensOn ? localPrintAlbum(projectId) : null;
+      if (localPrint) {
+        setChosenBindingId((current) => current ?? "walgreens");
+        if (localPrint.store) setPickupStore((current) => current ?? localPrint.store);
+      }
     });
     return () => {
       cancelled = true;
     };
-  }, [user, projectId, cartParam]);
+  }, [user, projectId, cartParam, walgreensOn]);
   const lookupDone = Boolean(cartParam) || albumLookup?.projectId === projectId;
   const restoreId = cartParam ?? (albumLookup?.projectId === projectId ? albumLookup.cartId : null);
 
@@ -705,7 +755,9 @@ export function useBookOrder({
       cartIdRef.current = restoreId;
       cartClosedRef.current = false;
       setCartId(restoreId);
-      const format = saved.bindingId === "digital" || isPrintBindingId(saved.bindingId) ? saved.bindingId : null;
+      const format =
+        isBookFormatId(saved.bindingId) && (saved.bindingId !== "walgreens" || walgreensOn) ? saved.bindingId : null;
+      setPickupStore(saved.pickupStore ? pickupStoreFromInput(saved.pickupStore) : null);
       if (format && saved.bindingTouched) chooseFormat(format);
       if (saved.coverDesign) setCoverDraft(normalizeCoverDesign(saved.coverDesign));
       setShipDifferent(saved.shipDifferent === true);
@@ -762,6 +814,7 @@ export function useBookOrder({
       giftNote,
       proofKey: confirmedProofKey,
       quotedCents: quoteCents,
+      ...(pickupStore ? { pickupStore } : {}),
     };
     return {
       title: coverDesign.text?.trim() || projectTitle,
@@ -773,7 +826,7 @@ export function useBookOrder({
       thumbRevisionId: firstPhoto?.revisionId ?? null,
       state,
     };
-  }, [plan, projectId, bindingId, chosenBindingId, photoPages, pageFit, chosenPageFit, chosenShippingLevel, blankChoices, blankBacks, linedBacks, backsPicked, coverChoices, coverDraft, shipDifferent, isGift, giftNote, confirmedProofKey, quoteCents, coverDesign.text, projectTitle]);
+  }, [plan, projectId, bindingId, chosenBindingId, photoPages, pageFit, chosenPageFit, chosenShippingLevel, blankChoices, blankBacks, linedBacks, backsPicked, coverChoices, coverDraft, shipDifferent, isGift, giftNote, confirmedProofKey, quoteCents, coverDesign.text, projectTitle, pickupStore]);
 
   // Saved as it changes once it is in the cart; before that, only after "Start my book" and a format.
   const cartReady =
@@ -967,6 +1020,29 @@ export function useBookOrder({
     window.location.assign(`/studio?${params.toString()}`);
   }
 
+  /** Our fee for the Walgreens file, from the wallet in one step. The cover is drawn here and sent along. */
+  async function createWalgreensOrder(
+    pages: DigitalBookPage[],
+  ): Promise<ApiResult<{ orderId: string; creditsBalanceCents: number; creditsAppliedCents: number; handoffUrl?: string }>> {
+    if (!pickupStore) return { data: null, error: { message: "Choose a Walgreens store first." } };
+    let coverJpeg: string;
+    try {
+      const blob = await renderFrontCoverJpeg(
+        {
+          design: coverDesign,
+          sources: coverSources,
+          bindingId: coverBindingId,
+          fontHost: document.querySelector(".v2-shell") ?? document.body,
+        },
+        WALGREENS_COVER_PPI,
+      );
+      coverJpeg = await blobToDataUrl(blob);
+    } catch {
+      return { data: null, error: { message: "We couldn't prepare your cover. Please try again." } };
+    }
+    return api.createWalgreensBookOrder({ projectTitle: coverTitle, pages, coverJpeg, coverDesign, store: pickupStore });
+  }
+
   async function placeDigitalOrder(): Promise<boolean> {
     const pages = pageManifest();
     if (!pages) {
@@ -974,7 +1050,7 @@ export function useBookOrder({
       setPlacing(false);
       return false;
     }
-    const created = await api.createDigitalBookOrder({ projectTitle: coverTitle, pages });
+    const created = isWalgreens ? await createWalgreensOrder(pages) : await api.createDigitalBookOrder({ projectTitle: coverTitle, pages });
     if (api.isError(created)) {
       if (!handleSeekChanged(created.error)) setError(created.error.message);
       setPlacing(false);
@@ -986,14 +1062,24 @@ export function useBookOrder({
       value: centsToValue(quoteCents ?? created.data.creditsAppliedCents),
       currency: "USD",
       order_id: orderId,
-      format: "digital",
+      format: isWalgreens ? "walgreens" : "digital",
       is_gift: false,
     });
     await closeCart();
     await refreshUser();
     setPlacing(false);
     seekRejectionsRef.current = 0;
-    setPlaced({ orderId, digital: true, totalCents: quoteCents, email: user?.email ?? null, title: coverTitle });
+    setPlaced({
+      orderId,
+      digital: true,
+      walgreens:
+        isWalgreens && pickupStore
+          ? { store: pickupStore, handoffUrl: (created.data as { handoffUrl?: string }).handoffUrl || WALGREENS_FALLBACK_URL }
+          : null,
+      totalCents: quoteCents,
+      email: user?.email ?? null,
+      title: coverTitle,
+    });
     return true;
   }
 
@@ -1171,6 +1257,7 @@ export function useBookOrder({
     setPlaced({
       orderId,
       digital: false,
+      walgreens: null,
       totalCents: paid.data.creditsAppliedCents || quoteCents,
       email: contactEmail(),
       title: coverTitle,
@@ -1242,6 +1329,14 @@ export function useBookOrder({
     chooseFormat,
     formatPrices,
     digitalCents,
+    /** Our fee for the Walgreens file; null while the option is hidden. */
+    walgreensCents,
+    isWalgreens,
+    /** Printed books and the Walgreens file have a cover to design and check. */
+    hasCover,
+    coverBindingId,
+    pickupStore,
+    choosePickupStore: setPickupStore,
     /** The printer's estimated delivery window for a printed book; null for the PDF or before a quote. */
     deliveryEstimate:
       !isDigital && printQuote && (printQuote.deliveryMin || printQuote.deliveryMax)

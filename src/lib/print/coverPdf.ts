@@ -1,4 +1,4 @@
-import { PDFDocument, rgb } from "pdf-lib";
+import { PDFDocument, rgb, type PDFPage } from "pdf-lib";
 import type { BookBindingId } from "@/lib/print/bookBindings";
 import {
   COVER_BLEED_IN,
@@ -56,14 +56,23 @@ export async function buildCoverPdf(input: {
     color: rgb(r, g, b),
   });
 
-  // The credit line. drawSvgPath takes the path's top-left origin in page
-  // coordinates and flips y itself.
+  // The credit line, on the back cover's safety margin.
+  const origin = coverCreditOrigin();
+  drawCoverCredit(page, { backgroundColor: input.backgroundColor, leftPt: pt(origin.xIn), topPt: pt(spread.heightIn - origin.yIn) });
+
+  return pdf.save();
+}
+
+/**
+ * The "Made with / ♥ / By ColorfulMemories.Net" credit, drawn as outlines at a top-left origin in
+ * page points (drawSvgPath takes the path's top-left origin and flips y itself).
+ */
+export function drawCoverCredit(page: PDFPage, input: { backgroundColor: string; leftPt: number; topPt: number }) {
   const onDark = coverCreditOnDark(input.backgroundColor);
   const ink = hexToRgb(onDark ? COVER_CREDIT_LIGHT : COVER_CREDIT_DARK);
-  const origin = coverCreditOrigin();
-  const unit = pt(COVER_CREDIT.unitIn);
-  const left = pt(origin.xIn);
-  const top = pt(spread.heightIn - origin.yIn);
+  const unit = COVER_CREDIT.unitIn * POINTS_PER_INCH;
+  const left = input.leftPt;
+  const top = input.topPt;
   const lettering = { scale: unit, color: rgb(ink.r, ink.g, ink.b) };
   for (const row of [COVER_CREDIT.before, COVER_CREDIT.after]) {
     page.drawSvgPath(row.d, { x: left + row.x * unit, y: top - row.y * unit, ...lettering });
@@ -86,6 +95,4 @@ export async function buildCoverPdf(input: {
     const c = hexToRgb(petal.fill);
     page.drawSvgPath(petal.d, { ...heartAt, color: rgb(c.r, c.g, c.b) });
   }
-
-  return pdf.save();
 }

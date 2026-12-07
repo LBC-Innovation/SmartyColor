@@ -20,7 +20,8 @@ import * as api from "@/lib/api/client";
 import { cn } from "@/lib/cn";
 import { formatCredits } from "@/lib/credits/money";
 import { formatDeliveryRange } from "@/lib/orders/deliveryEstimate";
-import type { BookBindingId } from "@/lib/print/bookBindings";
+import { WALGREENS_COPY } from "@/content/marketing";
+import { WalgreensHandoffButton, WalgreensInstructions } from "@/components/v2/studio/order/WalgreensInstructions";
 import { bookOpenSpreads } from "@/lib/print/bookCover";
 import { isBlankBack } from "@/lib/print/bookPagePlan";
 import type { BookWizardPage } from "@/lib/print/bookWizardTypes";
@@ -102,8 +103,8 @@ export function ConfirmPurchaseModal({ order, initialStep, autoPlace, onClose, o
     const pages = order.plan.allPages
       .map((page, i): ProofItem => ({ kind: "page", key: proofPageKey(page), page, number: i + 1 }))
       .filter((item) => item.kind !== "page" || !isBlankBack(item.page));
-    return printed ? [{ kind: "front", key: order.coverKey }, ...pages, { kind: "back", key: "back" }] : pages;
-  }, [order.plan.allPages, order.coverKey, printed]);
+    return order.hasCover ? [{ kind: "front", key: order.coverKey }, ...pages, { kind: "back", key: "back" }] : pages;
+  }, [order.plan.allPages, order.coverKey, order.hasCover]);
   // Coming back after fixing a page: only what changed since the last check is shown again.
   const changedItems = useMemo(
     () =>
@@ -114,7 +115,8 @@ export function ConfirmPurchaseModal({ order, initialStep, autoPlace, onClose, o
   );
   const onlyChanged = changedItems != null && changedItems.length > 0 && changedItems.length < allItems.length;
   const items = onlyChanged ? changedItems! : allItems;
-  const spreadMode = wide && !onlyChanged;
+  // The Walgreens file prints one side, so it is checked page by page, not as open-book spreads.
+  const spreadMode = wide && !onlyChanged && !order.isWalgreens;
   const [seen, setSeen] = useState<ReadonlySet<string>>(() => new Set());
   const markSeen = (keys: string[]) =>
     setSeen((prev) => (keys.every((k) => prev.has(k)) ? prev : new Set([...prev, ...keys])));
@@ -263,7 +265,7 @@ export function ConfirmPurchaseModal({ order, initialStep, autoPlace, onClose, o
             <BookCoverCanvas
               design={order.coverDesign}
               sources={order.coverSources}
-              bindingId={order.bindingId as BookBindingId}
+              bindingId={order.coverBindingId}
               className="h-full max-w-full rounded-sm"
             />
           ) : item.kind === "back" ? (
@@ -384,14 +386,14 @@ export function ConfirmPurchaseModal({ order, initialStep, autoPlace, onClose, o
                 </p>
               ) : (
                 <p className="mb-3 text-center text-sm text-v2-muted">
-                  This is how your book will print. Look through every page{printed ? ", cover to cover" : ""}.
+                  This is how your book will print. Look through every page{order.hasCover ? ", cover to cover" : ""}.
                 </p>
               )}
               {spreadMode && view ? (
                 <div>
                   <div className="mx-auto flex h-[min(60dvh,36rem)] w-full max-w-4xl items-stretch justify-center gap-3 rounded-xl border border-gray-300 bg-gradient-to-b from-gray-100 to-gray-200 p-4 shadow-inner">
                     {view.render === "front" ? (
-                      <BookCoverCanvas design={order.coverDesign} sources={order.coverSources} bindingId={order.bindingId as BookBindingId} className="h-full max-w-full rounded-sm" />
+                      <BookCoverCanvas design={order.coverDesign} sources={order.coverSources} bindingId={order.coverBindingId} className="h-full max-w-full rounded-sm" />
                     ) : view.render === "back" ? (
                       <div className="relative aspect-[8.5/11] h-full max-w-full overflow-hidden rounded-sm shadow-md" style={{ backgroundColor: order.coverDesign.backgroundColor }}>
                         <BookCoverCredit backgroundColor={order.coverDesign.backgroundColor} />
@@ -479,7 +481,9 @@ export function ConfirmPurchaseModal({ order, initialStep, autoPlace, onClose, o
                 </button>
                 <p className="mt-1 text-center text-xs text-v2-muted" role="status">
                   {seenAll
-                    ? "Printed books are made to order and can't be changed once they go to the printer."
+                    ? order.isWalgreens
+                      ? "Walgreens prints your file as you see it here."
+                      : "Printed books are made to order and can't be changed once they go to the printer."
                     : `${unseen} more ${unseen === 1 ? "page" : "pages"} to look at`}
                 </p>
               </>
@@ -567,7 +571,7 @@ export function ConfirmPurchaseModal({ order, initialStep, autoPlace, onClose, o
                     disabled={order.quoteCents == null || order.quoteLoading || !order.proofConfirmed}
                     onClick={() => void order.placeOrder()}
                   >
-                    Place order
+                    {order.isWalgreens ? WALGREENS_COPY.payButton : "Place order"}
                     {order.dueCents != null
                       ? order.purchaseCode && order.dueCents === 0
                         ? order.purchaseCode.source === "package"
@@ -582,7 +586,11 @@ export function ConfirmPurchaseModal({ order, initialStep, autoPlace, onClose, o
                   </button>
                 )}
                 <p className="mt-1 text-center text-xs text-v2-muted">
-                  {printed ? "You'll get an email with your order." : "Your receipt is in My orders."}
+                  {order.isWalgreens
+                    ? "Next, you'll download your file and continue to Walgreens."
+                    : printed
+                      ? "You'll get an email with your order."
+                      : "Your receipt is in My orders."}
                 </p>
               </>
             )}
@@ -697,19 +705,19 @@ function Overview({
   return (
     <div className="mx-auto max-w-xl space-y-4 px-4 py-5">
       <div className="flex gap-4">
-        {printed ? (
+        {order.hasCover ? (
           <div className="w-24 shrink-0">
-            <BookCoverCanvas design={order.coverDesign} sources={order.coverSources} bindingId={order.bindingId as BookBindingId} className="w-full rounded-sm" />
+            <BookCoverCanvas design={order.coverDesign} sources={order.coverSources} bindingId={order.coverBindingId} className="w-full rounded-sm" />
           </div>
         ) : null}
         <div className="min-w-0 flex-1">
           <div className="flex items-start justify-between gap-2">
-            {printed && order.coverDesign.showTitle === false ? (
+            {order.hasCover && order.coverDesign.showTitle === false ? (
               <p className="min-w-0 text-sm font-semibold text-v2-ink">{order.coverTitle} · no title on the cover</p>
             ) : (
               <p className="v2-brand-title min-w-0 break-words text-lg text-v2-ink">“{order.coverTitle}”</p>
             )}
-            {printed ? edit("cover") : null}
+            {order.hasCover ? edit("cover") : null}
           </div>
           <div className="flex items-center justify-between gap-2 text-sm text-v2-muted">
             <span>
@@ -742,6 +750,8 @@ function Overview({
             {edit("ship")}
           </div>
         </section>
+      ) : order.isWalgreens ? (
+        <WalgreensInstructions store={order.pickupStore} onChangeStore={() => onEditRow("ship")} />
       ) : (
         <p className="text-sm text-v2-muted">Delivered as a download in My orders.</p>
       )}
@@ -751,7 +761,9 @@ function Overview({
           Your payment
         </h2>
         <dl className="mt-2 space-y-1.5 rounded-xl bg-v2-bg-subtle px-4 py-3 text-sm text-v2-ink">
-          {order.isDigital ? (
+          {order.isWalgreens ? (
+            <Line label="Book file for Walgreens" cents={order.quoteCents} />
+          ) : order.isDigital ? (
             <Line label="Print-at-home PDF" cents={order.quoteCents} />
           ) : (
             <>
@@ -791,6 +803,7 @@ function Overview({
             className="border-t-2 border-gray-300 pt-2 text-base font-bold"
           />
         </dl>
+        {order.isWalgreens ? <p className="mt-2 text-xs text-v2-muted">{WALGREENS_COPY.twoPayments}</p> : null}
         {totalChangedFrom != null && order.quoteCents != null ? (
           <p className="mt-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-950" role="status">
             Your total is now {formatCredits(order.quoteCents)}. It was {formatCredits(totalChangedFrom)} when this
@@ -919,7 +932,24 @@ function ThanksScreen({
           <Copy className="h-4 w-4" aria-hidden />
         </button>
       </div>
-      {placed.digital ? (
+      {placed.walgreens ? (
+        <div className="mt-5 w-full">
+          <h3 className="v2-brand-title text-xl text-v2-ink">{WALGREENS_COPY.instructionsTitle}</h3>
+          <div className="mt-3">
+            <WalgreensHandoffButton
+              handoffUrl={placed.walgreens.handoffUrl}
+              onDownload={async () => {
+                const result = await api.downloadOrderPdf(placed.orderId, placed.title);
+                if (api.isError(result)) toast.error(`${result.error.message} You can download it from My orders.`);
+              }}
+            />
+            <p className="mt-2 text-sm text-v2-muted">{WALGREENS_COPY.redownload}</p>
+          </div>
+          <div className="mt-5">
+            <WalgreensInstructions store={placed.walgreens.store} />
+          </div>
+        </div>
+      ) : placed.digital ? (
         <>
           <button type="button" className="v2-btn-primary mt-5 min-h-12 w-full text-base" disabled={downloading} onClick={onDownload}>
             {downloading ? <Loader2 className="h-5 w-5 animate-spin motion-reduce:animate-none" aria-hidden /> : <Download className="h-5 w-5" aria-hidden />}

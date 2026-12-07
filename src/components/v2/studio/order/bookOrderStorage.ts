@@ -5,9 +5,10 @@
 import type { BookCartPageEntry } from "@/lib/orders/cartTypes";
 import { EMPTY_SHIPPING_ADDRESS } from "@/lib/orders/shippingAddress";
 import type { ShippingAddress } from "@/lib/orders/types";
-import { isPrintBindingId, type BookFormatId } from "@/lib/print/bookBindings";
+import { isBookFormatId, type BookFormatId } from "@/lib/print/bookBindings";
 import { normalizeCoverDesign, type BookCoverDesign } from "@/lib/print/bookCover";
 import type { BookWizardPage } from "@/lib/print/bookWizardTypes";
+import { pickupStoreFromInput, type WalgreensStore } from "@/lib/walgreens/types";
 
 /** The customer's own address: billing, and where the book ships unless they say otherwise. */
 export const ADDRESS_STORAGE_KEY = "cm_shipping_address";
@@ -72,11 +73,11 @@ export function storeCover(design: BookCoverDesign | null) {
   }
 }
 
-export function readStoredFormat(): BookFormatId | null {
+export function readStoredFormat(walgreensOn = false): BookFormatId | null {
   if (typeof window === "undefined") return null;
   try {
     const raw = sessionStorage.getItem(FORMAT_STORAGE_KEY);
-    return isPrintBindingId(raw) || raw === "digital" ? raw : null;
+    return isBookFormatId(raw) && (raw !== "walgreens" || walgreensOn) ? raw : null;
   } catch {
     return null;
   }
@@ -101,4 +102,45 @@ export function cartPages(pages: BookWizardPage[]): BookCartPageEntry[] {
         ? [{ id: p.id, kind: "blank", variant: p.variant === "lined" ? "lined" : "plain", ...(p.auto ? { auto: true } : {}) }]
         : [],
   );
+}
+
+/**
+ * Albums started from the "Print locally" card on /studio/new: their book order opens on the
+ * local print format, with the store picked on that card. Entries were album ids alone before the
+ * store was kept, and still read.
+ */
+const LOCAL_PRINT_ALBUMS_KEY = "cm_local_print_albums";
+
+type LocalPrintEntry = { id: string; store: WalgreensStore | null };
+
+function readLocalPrintAlbums(): LocalPrintEntry[] {
+  const raw = localStorage.getItem(LOCAL_PRINT_ALBUMS_KEY);
+  const list = raw ? (JSON.parse(raw) as unknown) : [];
+  if (!Array.isArray(list)) return [];
+  return list.flatMap((v): LocalPrintEntry[] => {
+    if (typeof v === "string") return [{ id: v, store: null }];
+    if (v && typeof v === "object" && typeof (v as { id?: unknown }).id === "string") {
+      return [{ id: (v as { id: string }).id, store: pickupStoreFromInput((v as { store?: unknown }).store) }];
+    }
+    return [];
+  });
+}
+
+export function markLocalPrintAlbum(albumId: string, store: WalgreensStore | null = null) {
+  try {
+    const rest = readLocalPrintAlbums().filter((e) => e.id !== albumId);
+    localStorage.setItem(LOCAL_PRINT_ALBUMS_KEY, JSON.stringify([{ id: albumId, store }, ...rest].slice(0, 20)));
+  } catch {
+    /* ignore */
+  }
+}
+
+/** The "Print locally" entry for an album (with the store picked, when there was one), or null. */
+export function localPrintAlbum(albumId: string): LocalPrintEntry | null {
+  if (typeof window === "undefined") return null;
+  try {
+    return readLocalPrintAlbums().find((e) => e.id === albumId) ?? null;
+  } catch {
+    return null;
+  }
 }

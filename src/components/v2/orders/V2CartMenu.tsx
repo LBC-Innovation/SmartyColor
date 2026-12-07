@@ -16,10 +16,10 @@ import { notifyPackageChanged } from "@/lib/bookPackages/events";
 import { cn } from "@/lib/cn";
 import { formatCredits } from "@/lib/credits/money";
 import { BOOK_CARTS_CHANGED_EVENT, bookCartHref, isSavedCart, type BookCartSummary } from "@/lib/orders/cartTypes";
-import { getBookFormat, isPrintBindingId } from "@/lib/print/bookBindings";
+import { getBookFormat, isBookFormatId } from "@/lib/print/bookBindings";
 
 function formatName(bindingId: string | null): string | null {
-  if (bindingId === "digital" || isPrintBindingId(bindingId)) return getBookFormat(bindingId).shortLabel;
+  if (isBookFormatId(bindingId)) return getBookFormat(bindingId).shortLabel;
   return null;
 }
 

@@ -16,7 +16,7 @@ import type {
 } from "@/lib/orders/types";
 import { isShippingAddressComplete, normalizeShippingAddress } from "@/lib/orders/shippingAddress";
 import type { DigitalBookPage } from "@/lib/orders/types";
-import { bindingIdForProduct, type BookBindingId } from "@/lib/print/bookBindings";
+import { bindingIdForProduct, isLocalPrintProduct, type BookBindingId } from "@/lib/print/bookBindings";
 import { hasBlankBacks, hasLinedBacks, orderPagesLabel } from "@/lib/orders/blankBacks";
 import { normalizeCoverDesign, type BookCoverDesign } from "@/lib/print/bookCover";
 import type { SignedUpload } from "@/lib/library/types";
@@ -32,6 +32,9 @@ import { luluConfigured } from "@/server/lulu/config";
 import { pricePrintOrder } from "@/server/pricingService";
 import { purchaseCodeBookCoverage } from "@/server/purchaseCodesService";
 import { restoreCartFromOrder } from "@/server/cartsService";
+import { WALGREENS_PRICE_SKU } from "@/lib/walgreens/fee";
+import { pickupStoreFromInput } from "@/lib/walgreens/types";
+import { walgreensHandoffUrl } from "@/server/walgreens/storeLocator";
 import type { AdminUserOrderSummary } from "@/lib/orders/adminTypes";
 import {
   cancelLuluPrintJob,
@@ -68,6 +71,8 @@ const PRINT_FILE_URL_TTL_SECONDS = 7 * 24 * 60 * 60;
 
 type OrderRow = {
   id: string;
+  /** Read only by the order detail; null on every order but print-locally ones. */
+  pickup_store?: unknown;
   /** Null once the account that placed it is deleted. */
   user_id: string | null;
   product_id: string;
@@ -232,6 +237,9 @@ function mapDetail(row: OrderRow, events: EventRow[]): BookOrderDetail {
       row.estimated_delivery_max,
       row.status,
     ),
+    localPrint: isLocalPrintProduct(row.product_id)
+      ? { store: pickupStoreFromInput(row.pickup_store), handoffUrl: walgreensHandoffUrl() }
+      : null,
   };
 }
 
@@ -1312,7 +1320,7 @@ export async function getOrderForUser(
       estimated_delivery_min, estimated_delivery_max, estimated_dispatch_min,
       estimated_dispatch_max, contact_email, shipping_address, billing_address, is_gift, gift_note, cover_pdf_path, paid_at,
       submitted_to_lulu_at, shipped_at, delivered_at, created_at, updated_at,
-      lulu_production_due_at, refunded_cents, canceled_at, cancel_reason, project_id,
+      lulu_production_due_at, refunded_cents, canceled_at, cancel_reason, project_id, pickup_store,
       print_products ( name )
     `,
     )
@@ -1490,14 +1498,31 @@ export function mapAdminOrder(row: AdminOrderRow): AdminUserOrderSummary {
     luluCostCents: row.lulu_cost_cents ?? null,
     coveredCents: row.covered_cents ?? 0,
     creditsAppliedCents: (row as { credits_applied?: number | null }).credits_applied ?? null,
+    priceSku: (row as { price_sku?: string | null }).price_sku ?? null,
   };
+}
+
+/**
+ * Same Day Print with Walgreens orders: add the store the customer picked. Read on its own and
+ * never fatal, so the admin lists keep working on a database without migration 0065.
+ */
+export async function attachPickupStores<T extends AdminUserOrderSummary>(rows: T[]): Promise<T[]> {
+  const ids = rows.filter((r) => r.priceSku === WALGREENS_PRICE_SKU).map((r) => r.id);
+  if (ids.length === 0) return rows;
+  const { data, error } = await getSupabaseAdmin().from("book_orders").select("id, pickup_store").in("id", ids);
+  if (error) {
+    console.warn(JSON.stringify({ level: "warn", message: "Pickup stores could not be read", error: error.message }));
+    return rows;
+  }
+  const stores = new Map((data ?? []).map((r) => [r.id as string, pickupStoreFromInput(r.pickup_store)]));
+  return rows.map((r) => (stores.has(r.id) ? { ...r, pickupStore: stores.get(r.id) ?? null } : r));
 }
 
 const ADMIN_ORDER_COLUMNS = `
       id, user_id, project_title, page_count, blank_backs, lined_backs, status, total_cents, created_at, contact_email,
       canceled_at, cancel_reason, refunded_cents, deleted_at, lulu_print_job_id, lulu_status_name,
       lulu_production_due_at, fulfillment, subtotal_cents, shipping_cents, tax_cents, lulu_cost_cents,
-      covered_cents, credits_applied, shipping_level, print_products ( name )
+      covered_cents, credits_applied, shipping_level, price_sku, print_products ( name )
     `;
 
 export async function listOrdersForAdmin(
@@ -1518,7 +1543,7 @@ export async function listOrdersForAdmin(
   if (error) return { data: null, error: { message: error.message } };
 
   return {
-    data: (data as unknown as AdminOrderRow[]).map(mapAdminOrder),
+    data: await attachPickupStores((data as unknown as AdminOrderRow[]).map(mapAdminOrder)),
     error: null,
   };
 }
@@ -1543,7 +1568,7 @@ export async function listAllOrdersForAdmin(options?: {
 
   const { data, error } = await query;
   if (error) return { data: null, error: { message: error.message } };
-  const rows = (data as unknown as AdminOrderRow[]).map(mapAdminOrder);
+  const rows = await attachPickupStores((data as unknown as AdminOrderRow[]).map(mapAdminOrder));
 
   const emails = new Map<string, string | null>();
   const userIds = [...new Set(rows.map((r) => r.userId).filter((id): id is string => id != null))];

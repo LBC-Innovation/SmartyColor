@@ -8,6 +8,10 @@ import { useV2Toast } from "@/components/v2/V2Toast";
 import { useV2Studio } from "@/components/v2/V2StudioProvider";
 import { PackagePay } from "@/components/v2/book-packages/PackagePay";
 import { PackageReturn } from "@/components/v2/book-packages/PackageReturn";
+import { markLocalPrintAlbum } from "@/components/v2/studio/order/bookOrderStorage";
+import { LocalPrintPartnerModal } from "@/components/v2/studio/order/LocalPrintPartnerPicker";
+import type { WalgreensStore } from "@/lib/walgreens/types";
+import { walgreensFeeCents } from "@/lib/walgreens/fee";
 import { PackageTiles, type PackagesLoad } from "@/components/v2/book-packages/PackageTiles";
 import { ThemeStep } from "@/components/v2/book-packages/ThemeStep";
 import { BOOK_PACKAGES, DESIGN_THEMES } from "@/content/marketing";
@@ -128,6 +132,9 @@ export function NewAlbumWizard() {
   const redirectedRef = useRef(false);
 
   const pagePriceCents = signedIn ? sheetUsageCostCents(prices, "generation") : null;
+  // Print locally is a per-account switch; guests never see it.
+  const walgreensOn = user?.features?.walgreensLocal === true;
+  const localPrintCents = walgreensFeeCents(prices, walgreensOn);
   const editPriceCents = signedIn ? sheetUsageCostCents(prices, "edit", Number.MAX_SAFE_INTEGER) : null;
 
   // The Stripe return's session id and the remembered book are read once, then the session id is
@@ -183,10 +190,13 @@ export function NewAlbumWizard() {
     track("package_viewed", { count: packages.length, signed_in: signedIn, intent: readTrackIntent() });
   }, [onStepOne, load.status, packages.length, signedIn]);
 
-  const justPages = useCallback(async () => {
+  /** "Print locally" opens the partner and store dialog before the album is made. */
+  const [localPrintOpen, setLocalPrintOpen] = useState(false);
+
+  const justPages = useCallback(async (localPrint: WalgreensStore | null = null) => {
     if (creatingPages) return;
     setCreatingPages(true);
-    track("album_started", { mode: "pages" });
+    track("album_started", { mode: localPrint ? "local_print" : "pages" });
     clearChoice();
     if (signedIn) {
       const res = await library.createProject(yearAlbum?.albumName ?? `Album ${studio.projects.length + 1}`);
@@ -196,6 +206,7 @@ export function NewAlbumWizard() {
         return;
       }
       attachYearAlbumIntent(res.data.id);
+      if (localPrint) markLocalPrintAlbum(res.data.id, localPrint);
       // Same path as a package: choose a theme first, then the album opens for its photos.
       router.replace(`/studio/new?step=theme&flow=pages&album=${encodeURIComponent(res.data.id)}`);
       return;
@@ -207,11 +218,13 @@ export function NewAlbumWizard() {
 
   // With nothing to sell (switch off, no priced package) "New album" behaves as it always did.
   useEffect(() => {
-    if (!onStepOne || load.status !== "ready" || packages.length > 0 || authLoading) return;
+    if (!onStepOne || load.status !== "ready" || packages.length > 0 || localPrintCents != null || authLoading) return;
+    // Wait for the prices before deciding there is nothing to choose: they say whether "Print locally" shows.
+    if (walgreensOn && prices == null) return;
     if (redirectedRef.current) return;
     redirectedRef.current = true;
     void justPages();
-  }, [onStepOne, load.status, packages.length, authLoading, justPages]);
+  }, [onStepOne, load.status, packages.length, localPrintCents, prices, walgreensOn, authLoading, justPages]);
 
   // Step 1 with no book in the address: pick up a choice this browser remembers (a confirmation
   // email opened in another tab, a closed page). Never nags; only restores, and only once, when
@@ -424,6 +437,7 @@ export function NewAlbumWizard() {
       ) : null;
   } else {
     content = (
+      <>
       <PackageTiles
         load={load}
         signedIn={signedIn}
@@ -431,10 +445,23 @@ export function NewAlbumWizard() {
         creatingPages={creatingPages}
         onChoose={onChoose}
         onJustPages={() => void justPages()}
+        localPrintPriceCents={localPrintCents}
+        onLocalPrint={() => setLocalPrintOpen(true)}
         onRetry={reload}
         onBack={firstAlbum ? undefined : goBack}
         yearAlbum={yearAlbum}
       />
+      {localPrintOpen ? (
+        <LocalPrintPartnerModal
+          value={null}
+          onClose={() => setLocalPrintOpen(false)}
+          onDone={(store) => {
+            setLocalPrintOpen(false);
+            void justPages(store);
+          }}
+        />
+      ) : null}
+      </>
     );
   }
 

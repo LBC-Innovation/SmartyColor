@@ -5,7 +5,7 @@ import { V2Modal } from "@/components/v2/ui/V2Modal";
 import { BOOK_PACKAGES } from "@/content/marketing";
 import { fillPackageCopy, packageTokens } from "@/lib/bookPackages/copy";
 import { formatCredits } from "@/lib/credits/money";
-import { BOOK_BINDINGS, DIGITAL_FORMAT, type BookBindingId, type BookFormatId } from "@/lib/print/bookBindings";
+import { BOOK_BINDINGS, getBookFormat, isDigitalFormat, type BookBindingId, type BookFormatId } from "@/lib/print/bookBindings";
 
 /**
  * Asked before a package book is moved to another binding: the package only pays for printing its
@@ -30,7 +30,7 @@ export function SwitchBindingModal({
   onSwitch: () => void;
 }) {
   const tokens = packageTokens({ bindingId: packageBindingId, includedPhotos, editsPerPhoto });
-  const otherName = to === "digital" ? DIGITAL_FORMAT.shortLabel : BOOK_BINDINGS[to].shortLabel;
+  const otherName = isDigitalFormat(to) ? getBookFormat(to).shortLabel : BOOK_BINDINGS[to].shortLabel;
   const values = { ...tokens, otherBindingName: otherName };
   const body =
     (otherPrintCents != null

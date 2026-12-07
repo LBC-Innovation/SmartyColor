@@ -8,6 +8,7 @@ import { fullDateTime, money, percent, shortId } from "@/components/v2/admin/for
 import { orderAttention, orderMoney } from "@/components/v2/admin/orderAttention";
 import { Callout, DefinitionList } from "@/components/v2/admin/ui";
 import { bookLabelLong, customerLabel, OrderStatusPill, orderTitle } from "@/components/v2/admin/orders/orderDisplay";
+import { storeAddressLine } from "@/lib/walgreens/types";
 import { ReopenOrderModal } from "@/components/v2/admin/orders/ReopenOrderModal";
 import { CancelOrderModal, cancelLedgerFor } from "@/components/v2/orders/CancelOrderModal";
 import * as api from "@/lib/api/client";
@@ -168,6 +169,18 @@ export function OrderDrawer({
               items={[
                 { label: "Customer", value: customerValue },
                 { label: "Book", value: <span className="font-normal">{bookLabelLong(order)}</span> },
+                ...(order.pickupStore
+                  ? [
+                      {
+                        label: "Pickup store",
+                        value: (
+                          <span className="font-normal">
+                            {order.pickupStore.name} (#{order.pickupStore.storeNumber}), {storeAddressLine(order.pickupStore)}
+                          </span>
+                        ),
+                      },
+                    ]
+                  : []),
                 ...(isPrint
                   ? [
                       {

@@ -9,7 +9,7 @@ import { buildPdf } from "@/server/digitalBookService";
 import { familyPagesEmail } from "@/server/email/familyPagesEmail";
 import { emailConfigured, sendEmail } from "@/server/email/resend";
 import { normalizeEmail, projectAccess } from "@/server/libraryAccess";
-import { compactGraySheet } from "@/server/printBookService";
+import { compactGraySheet } from "@/server/printSheets";
 import { referralCodeFor, withShareTags } from "@/server/referralService";
 
 /**

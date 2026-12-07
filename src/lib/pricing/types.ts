@@ -16,6 +16,7 @@ export type PriceSku =
   | "ai.storybook_chat"
   | "ai.storybook_generate"
   | "book.digital"
+  | "book.walgreens_local"
   | "book.print.saddle_stitch"
   | "book.print.coil_bound"
   | "book.print.perfect_bound";

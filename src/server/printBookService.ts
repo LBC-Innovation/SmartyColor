@@ -1,6 +1,4 @@
 import "server-only";
-import { promisify } from "node:util";
-import { deflate } from "node:zlib";
 import sharp from "sharp";
 import type { ApiResult } from "@/lib/api/types";
 import type { DigitalBookPage } from "@/lib/orders/types";
@@ -13,24 +11,13 @@ import {
 } from "@/lib/print/bookCover";
 import { buildCoverPdf } from "@/lib/print/coverPdf";
 import { findUnembeddedFonts } from "@/lib/print/pdfFonts";
-import { crispInkEdges } from "@/lib/print/lineArt";
-import {
-  BOOK_BLEED_IN,
-  BOOK_PRINT_PPI,
-  BOOK_TRIM_HEIGHT_IN,
-  bookGutterIn,
-  bookSheetPpi,
-  type PageFit,
-  type PageRotation,
-} from "@/lib/print/pageLayout";
-import type { PdfGrayImage } from "@/lib/print/pdf";
+import { BOOK_BLEED_IN, bookGutterIn } from "@/lib/print/pageLayout";
 import { buildPdf, parsePages } from "@/server/digitalBookService";
+import { prepareInteriorSheet } from "@/server/printSheets";
 import { prepareSeekForOrder } from "@/server/seekAnswerKeysService";
 import { createSignedUpload, getObjectBytes, libraryPaths, putObject, removeObjects } from "@/server/storage/libraryFiles";
 import { failSignedUpload, startSignedUpload } from "@/server/storage/fileAudit";
 import { makeThumbnail } from "@/server/storage/libraryThumbs";
-
-const deflateAsync = promisify(deflate);
 
 /** Everything for one print order lives under the customer's own folder. */
 export const printOrderPaths = {
@@ -68,91 +55,6 @@ export async function createCoverFrontUpload(userId: string, orderId: string) {
     await failSignedUpload({ path: cover, actorId: userId, error: e });
     throw e;
   }
-}
-
-/** Never build a page image longer than this, however oddly a sheet is fitted (two page heights at print resolution). */
-const INTERIOR_MAX_PX = BOOK_TRIM_HEIGHT_IN * 2 * BOOK_PRINT_PPI;
-
-/**
- * Line art packed as 16 gray levels, two samples a byte, each row on its own
- * bytes. Ink and paper stay pure black and white and the soft edge between them
- * keeps 16 steps, more than a black-and-white press resolves. Mostly-white rows
- * deflate to almost nothing, so a page is about a tenth of the same page as a
- * JPEG, which had books outgrowing the storage upload limit at 16 pages.
- */
-async function packGray4(pixels: Uint8Array | Buffer, width: number, height: number): Promise<PdfGrayImage> {
-  const rowBytes = Math.ceil(width / 2);
-  const packed = Buffer.alloc(rowBytes * height, 0xff);
-  for (let y = 0; y < height; y++) {
-    const row = y * width;
-    const out = y * rowBytes;
-    for (let x = 0; x < width; x += 2) {
-      const hi = Math.round(pixels[row + x] / 17);
-      const lo = x + 1 < width ? Math.round(pixels[row + x + 1] / 17) : 15;
-      packed[out + (x >> 1)] = (hi << 4) | lo;
-    }
-  }
-  // Async so pages being prepared together compress on the thread pool instead of blocking in turn.
-  return { width, height, bitsPerComponent: 4, deflated: await deflateAsync(packed, { level: 9 }) };
-}
-
-/**
- * An interior page as the printer wants it: grayscale (the interior prints in
- * black and white) and exactly 300 PPI at the size it is printed. A sheet with
- * fewer pixels is enlarged here with a high-quality kernel and its ink edges
- * sharpened again, which prints far cleaner than leaving the press to stretch
- * it; a larger one is reduced so the book file stays small.
- */
-async function prepareInteriorSheet(
-  dataUrl: string,
-  placement: { rotation: PageRotation; fit?: PageFit; gutterIn: number; bleedIn: number },
-): Promise<PdfGrayImage> {
-  const base64 = dataUrl.slice(dataUrl.indexOf(",") + 1);
-  const upright = await sharp(Buffer.from(base64, "base64"))
-    .rotate()
-    .flatten({ background: "#ffffff" })
-    .grayscale()
-    .toColourspace("b-w")
-    .raw()
-    .toBuffer({ resolveWithObject: true });
-  const { width, height } = upright.info;
-  const ppi = bookSheetPpi({
-    imageWidth: width,
-    imageHeight: height,
-    rotationDeg: placement.rotation,
-    fit: placement.fit,
-    gutterIn: placement.gutterIn,
-    bleedIn: placement.bleedIn,
-  });
-  const scale = Math.min(BOOK_PRINT_PPI / ppi, INTERIOR_MAX_PX / Math.max(width, height));
-
-  if (Math.abs(scale - 1) <= 0.01) return packGray4(upright.data, width, height);
-  const resized = await sharp(upright.data, { raw: { width, height, channels: 1 } })
-    .resize(Math.round(width * scale), Math.round(height * scale), { kernel: "lanczos3" })
-    // Resizing hands raw single-channel input back as three-channel sRGB; keep it one gray channel.
-    .toColourspace("b-w")
-    .raw()
-    .toBuffer({ resolveWithObject: true });
-  const pixels = scale > 1 ? crispInkEdges(new Uint8Array(resized.data)) : resized.data;
-  return packGray4(pixels, resized.info.width, resized.info.height);
-}
-
-/**
- * A sheet for a home-printed PDF (an email attachment): gray, no more than `maxPx` on its long
- * side, packed like the interior pages so a whole album stays a small attachment.
- */
-export async function compactGraySheet(dataUrl: string, maxPx: number): Promise<PdfGrayImage> {
-  const base64 = dataUrl.slice(dataUrl.indexOf(",") + 1);
-  const out = await sharp(Buffer.from(base64, "base64"))
-    .rotate()
-    .flatten({ background: "#ffffff" })
-    .resize(maxPx, maxPx, { fit: "inside", withoutEnlargement: true, kernel: "lanczos3" })
-    .grayscale()
-    // Resizing can hand back three channels; keep it one gray channel for packGray4.
-    .toColourspace("b-w")
-    .raw()
-    .toBuffer({ resolveWithObject: true });
-  return packGray4(out.data, out.info.width, out.info.height);
 }
 
 /** The uploaded front cover, checked and re-encoded as a plain sRGB JPEG at print size. */

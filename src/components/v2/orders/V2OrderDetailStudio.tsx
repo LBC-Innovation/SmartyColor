@@ -6,6 +6,7 @@ import { useCallback, useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { AlertTriangle, ArrowLeft, CheckCircle2, Download, ExternalLink, Loader2, MapPin, Pencil, RefreshCw, Truck, XCircle } from "lucide-react";
 import { V2StudioFrame } from "@/components/v2/V2Chrome";
+import { WalgreensHandoffButton, WalgreensInstructions } from "@/components/v2/studio/order/WalgreensInstructions";
 import { V2OrderStatusBadge } from "@/components/v2/orders/V2OrderStatusBadge";
 import { V2OrderTimeline } from "@/components/v2/orders/V2OrderTimeline";
 import { BookOrderCheckoutPanel } from "@/components/v2/orders/BookOrderCheckoutPanel";
@@ -198,7 +199,28 @@ export function V2OrderDetailStudio({ orderId }: { orderId: string }) {
                 </div>
               </header>
 
-              {order.fulfillment === "digital" ? (
+              {order.localPrint ? (
+                <section className="v2-panel mb-4 border-emerald-200 bg-emerald-50/70 p-4 sm:p-5">
+                  <h2 className="text-sm font-semibold uppercase tracking-wider text-v2-muted">
+                    Print locally
+                  </h2>
+                  <p className="mt-2 text-sm text-v2-ink">
+                    {purchased
+                      ? "Your book file is ready and downloading. "
+                      : "Your book file is ready. "}
+                    You can download it again from this page anytime.
+                  </p>
+                  {order.status === "paid" ? (
+                    <div className="mt-4 space-y-4">
+                      <WalgreensHandoffButton
+                        handoffUrl={order.localPrint.handoffUrl}
+                        onDownload={() => downloadPdf(order.projectTitle?.trim() || order.productName)}
+                      />
+                      <WalgreensInstructions store={order.localPrint.store} />
+                    </div>
+                  ) : null}
+                </section>
+              ) : order.fulfillment === "digital" ? (
                 <section className="v2-panel mb-4 border-emerald-200 bg-emerald-50/70 p-4 sm:p-5">
                   <h2 className="text-sm font-semibold uppercase tracking-wider text-v2-muted">
                     Print at home

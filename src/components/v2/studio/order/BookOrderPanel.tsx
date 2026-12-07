@@ -3,12 +3,12 @@
 import { bindingName } from "@/lib/purchaseCodes/types";
 import { fasterShippingChoices, fasterShippingPrompt, scrollToShippingSpeeds, shippingLevelLabel } from "@/lib/orders/shippingLevels";
 import Link from "next/link";
-import { useId, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { CreditPaymentLines } from "@/components/v2/studio/order/CreditPaymentLines";
 import { AlertCircle, BookOpen, Check, ChevronDown, Gift, ImageOff, LayoutGrid, LifeBuoy, Loader2, Palette, Truck } from "lucide-react";
 import { PackagePriceSummary } from "@/components/v2/book-packages/PackagePriceSummary";
 import { SwitchBindingModal } from "@/components/v2/book-packages/SwitchBindingModal";
-import { BOOK_PACKAGES } from "@/content/marketing";
+import { BOOK_PACKAGES, LOCAL_PRINT_COPY, WALGREENS_COPY } from "@/content/marketing";
 import { trackFormat } from "@/lib/marketing/events";
 import { track } from "@/lib/track";
 import { BookBindingPicker } from "@/components/v2/book-order/BookBindingPicker";
@@ -39,7 +39,8 @@ import { requestMigrationAfterSignup } from "@/lib/marketing/savePrompt";
 import { useMarketingNumbers } from "@/lib/marketing/useMarketingNumbers";
 import { GIFT_NOTE_MAX_CHARS } from "@/lib/orders/giftNote";
 import { withCoverPhoto } from "@/lib/print/bookCover";
-import { isDigitalFormat, type BookBindingId, type BookFormatId } from "@/lib/print/bookBindings";
+import { isDigitalFormat, walgreensPageLimitMessage, type BookBindingId, type BookFormatId } from "@/lib/print/bookBindings";
+import { LocalPrintPartnerModal, LocalPrintPartnerPicker } from "@/components/v2/studio/order/LocalPrintPartnerPicker";
 import { bookFormatFit } from "@/lib/print/bookPagePlan";
 import type { BookWizardPhotoPage } from "@/lib/print/bookWizardTypes";
 import type { PageFit } from "@/lib/print/pageLayout";
@@ -162,12 +163,18 @@ export function bookSteps(order: BookOrder): { row: OrderRow; label: string; sta
   ];
   if (printed) steps.push({ row: "back", label: "Page back", state: order.formatChosen && order.backsChosen ? "done" : "todo" });
   // A guest sees the page steps; the cover and address come after the free account.
-  if (printed && order.signedIn) {
+  if (order.hasCover && order.signedIn) {
     const cover: StepState =
       !order.formatChosen || !order.coverReady ? "todo" : coverTitleNeedsLook(order) ? "warn" : "done";
     steps.push({ row: "cover", label: "Cover", state: cover });
+  }
+  if (printed && order.signedIn) {
     const ship: StepState = order.formatChosen && order.addressesReady && order.shippingChosen ? "done" : "todo";
     steps.push({ row: "ship", label: "Ship to", state: ship });
+  }
+  if (order.isWalgreens && order.signedIn) {
+    // The Walgreens book's "Ship to" is the store the customer will pick it up from.
+    steps.push({ row: "ship", label: LOCAL_PRINT_COPY.rowLabel, state: order.formatChosen && order.pickupStore ? "done" : "todo" });
   }
   return steps;
 }
@@ -184,11 +191,15 @@ export function confirmBlocker(order: BookOrder): string | null {
   if (!order.formatChosen) return "Choose a book format.";
   if (!order.pageFitChosen) return "Choose how pictures sit on the page.";
   if (!order.isDigital && !order.backsChosen) return "Choose what goes on the back of each page.";
-  if (!order.isDigital && !order.coverReady)
+  if (order.hasCover && !order.coverReady)
     return order.coverChoices.title ? "Choose a picture for your cover." : "Choose a title and picture for your cover.";
   if (order.pagesStillDrawing > 0)
     return `${order.pagesStillDrawing} ${order.pagesStillDrawing === 1 ? "page is" : "pages are"} still being made.`;
-  if (order.overCapacity) return `${order.binding.shortLabel} holds up to ${order.binding.maxPages} pages.`;
+  if (order.overCapacity)
+    return order.isWalgreens
+      ? (walgreensPageLimitMessage(order.contentCount) ?? `${order.binding.shortLabel} holds up to ${order.binding.maxPages} pages.`)
+      : `${order.binding.shortLabel} holds up to ${order.binding.maxPages} pages.`;
+  if (order.isWalgreens && !order.pickupStore) return LOCAL_PRINT_COPY.choosePartner;
   if (!order.isDigital && !order.addressesReady) return "Add a shipping address.";
   if (!order.isDigital && !order.shippingChosen && !order.quoteLoading) return "Choose a shipping speed.";
   if (order.quoteLoading) return "Getting the price…";
@@ -215,6 +226,17 @@ export function BookOrderPanel({ order, withoutPage, leftOut, openRow, onOpenRow
   function toggle(row: OrderRow) {
     onOpenRow(openRow === row ? null : row);
   }
+
+  /** The format just clicked was Walgreens (the order's own flag updates a render later). */
+  const walgreensPicked = useRef(false);
+  // Once per panel: the Walgreens card was on offer in the format list.
+  const walgreensOffered = order.walgreensCents != null && order.contentCount > 0;
+  const walgreensViewedRef = useRef(false);
+  useEffect(() => {
+    if (!walgreensOffered || walgreensViewedRef.current) return;
+    walgreensViewedRef.current = true;
+    track("walgreens_option_viewed", { where: "format_picker" });
+  }, [walgreensOffered]);
 
   /** The step bar, pinned to the top of the card or sheet while the rows scroll under it. */
   const stepsRef = useRef<HTMLOListElement>(null);
@@ -248,7 +270,16 @@ export function BookOrderPanel({ order, withoutPage, leftOut, openRow, onOpenRow
   // the package then pays nothing toward printing.
   const pkgCode = order.albumPurchaseCode?.source === "package" ? order.albumPurchaseCode : null;
   const [switchTo, setSwitchTo] = useState<{ id: BookFormatId; via: "click" | "arrow" } | null>(null);
+  /** "Print locally" was clicked: the partner and store are chosen in a dialog first. */
+  const [localPrintOpen, setLocalPrintOpen] = useState(false);
   function requestFormat(id: BookFormatId, via: "click" | "arrow") {
+    if (id === "walgreens" && via === "click") {
+      setLocalPrintOpen(true);
+      return;
+    }
+    proceedFormat(id, via);
+  }
+  function proceedFormat(id: BookFormatId, via: "click" | "arrow") {
     if (pkgCode && order.formatChosen && !order.isDigital && order.bindingId === pkgCode.bundle.bindingId && id !== order.bindingId) {
       setSwitchTo({ id, via });
       return;
@@ -258,6 +289,8 @@ export function BookOrderPanel({ order, withoutPage, leftOut, openRow, onOpenRow
 
   function pickFormat(id: BookFormatId, via: "click" | "arrow") {
     order.chooseFormat(id);
+    // The order state catches up on the next render; the steps below need to know now.
+    walgreensPicked.current = id === "walgreens";
     if (via !== "click") return;
     const spec = order.formatSpec(id);
     const digital = isDigitalFormat(id);
@@ -286,9 +319,9 @@ export function BookOrderPanel({ order, withoutPage, leftOut, openRow, onOpenRow
     }
   }
 
-  /** After the Page back step: the cover for a printed book (signed in), otherwise the total. */
+  /** After the Page back step: the cover for a printed book or the Walgreens file (signed in), otherwise the total. */
   function advancePastBacks(digital: boolean) {
-    if (!digital && order.signedIn) {
+    if ((!digital || order.isWalgreens || walgreensPicked.current) && order.signedIn) {
       onOpenRow("cover");
       scrollToAnchor(`${idBase}-cover`);
     } else {
@@ -441,6 +474,7 @@ export function BookOrderPanel({ order, withoutPage, leftOut, openRow, onOpenRow
           contentPageCount={order.contentCount}
           recommendedId={order.recommendedFormat}
           digitalPriceCents={order.digitalCents}
+          walgreensPriceCents={order.walgreensCents}
           onChange={requestFormat}
           blankBacks={order.blankBacksChoice}
           includedId={codeBindingId(order)}
@@ -478,7 +512,11 @@ export function BookOrderPanel({ order, withoutPage, leftOut, openRow, onOpenRow
             {order.giftNotePage ? ", plus your gift note on page 1" : ""}.
             {order.backsChosen && order.blankBacks ? ` Each one prints on its own sheet with a ${order.linedBacks ? "lined" : "blank"} back.` : ""}
           </p>
-          {fit.tooMany ? (
+          {fit.tooMany && order.isWalgreens ? (
+            <p className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-amber-900" role="alert">
+              {walgreensPageLimitMessage(order.contentCount)}
+            </p>
+          ) : fit.tooMany ? (
             <p className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-amber-900" role="alert">
               {order.binding.shortLabel} holds {order.binding.maxPages} pages, you have {order.contentCount}: leave{" "}
               {order.contentCount - order.binding.maxPages} out or choose another format.
@@ -533,11 +571,10 @@ export function BookOrderPanel({ order, withoutPage, leftOut, openRow, onOpenRow
         </Row>
       ) : null}
 
-      {printed && order.signedIn ? (
-        <>
+      {order.hasCover && order.signedIn ? (
           <Row
             id={`${idBase}-cover`}
-            number={4}
+            number={printed ? 4 : 3}
             label="Cover"
             summary={order.coverReady && coverTitleIsAutomatic ? "Check your cover title" : coverSummary}
             state={stateOf("cover")}
@@ -594,7 +631,7 @@ export function BookOrderPanel({ order, withoutPage, leftOut, openRow, onOpenRow
                   <BookCoverCanvas
                     design={order.coverDesign}
                     sources={order.coverSources}
-                    bindingId={order.bindingId as BookBindingId}
+                    bindingId={order.coverBindingId}
                     loading={order.coverPicturesLoading}
                     className={cn("w-full rounded-sm", pictureChosen ? null : "opacity-60")}
                   />
@@ -670,9 +707,39 @@ export function BookOrderPanel({ order, withoutPage, leftOut, openRow, onOpenRow
                 <Palette className="h-4 w-4" aria-hidden />
                 More cover options
               </button>
+              {order.isWalgreens ? (
+                <p className="text-xs text-v2-muted">
+                  Your cover and back cover print in color. The pages inside stay black and white for coloring.
+                </p>
+              ) : null}
             </div>
           </Row>
+      ) : null}
 
+      {order.isWalgreens && order.signedIn ? (
+        <Row
+          id={`${idBase}-ship`}
+          number={4}
+          label={LOCAL_PRINT_COPY.rowLabel}
+          summary={order.pickupStore ? `Walgreens, ${order.pickupStore.name}` : LOCAL_PRINT_COPY.findPartner}
+          state={stateOf("ship")}
+          open={order.formatChosen && openRow === "ship"}
+          onToggle={() => toggle("ship")}
+          disabled={!order.formatChosen}
+        >
+          <LocalPrintPartnerPicker
+            value={order.pickupStore}
+            onChange={(store) => {
+              order.choosePickupStore(store);
+              onOpenRow(null);
+              scrollToAnchor(`${idBase}-next`);
+            }}
+          />
+        </Row>
+      ) : null}
+
+      {printed && order.signedIn ? (
+        <>
           <Row
             id={`${idBase}-ship`}
             number={5}
@@ -773,7 +840,7 @@ export function BookOrderPanel({ order, withoutPage, leftOut, openRow, onOpenRow
         </>
       ) : null}
 
-      {!printed && order.signedIn ? (
+      {!printed && !order.isWalgreens && order.signedIn ? (
         <p className="border-b border-gray-100 py-3 text-sm text-v2-muted">Delivered as a download in My orders.</p>
       ) : null}
 
@@ -786,7 +853,9 @@ export function BookOrderPanel({ order, withoutPage, leftOut, openRow, onOpenRow
             <CodePriceSummary order={order} />
           ) : order.formatChosen ? (
             <dl className="space-y-1.5 text-sm">
-              {order.isDigital ? (
+              {order.isWalgreens ? (
+                <Money label="Book file for Walgreens" cents={order.quoteCents} loading={order.quoteLoading} />
+              ) : order.isDigital ? (
                 <Money label="Print-at-home PDF" cents={order.quoteCents} loading={order.quoteLoading} />
               ) : (
                 <>
@@ -816,6 +885,9 @@ export function BookOrderPanel({ order, withoutPage, leftOut, openRow, onOpenRow
               </div>
               {!order.quoteLoading && (order.isDigital || order.shippingChosen) ? (
                 <CreditPaymentLines dueCents={order.dueCents} balanceCents={order.balanceCents} className="pt-1" />
+              ) : null}
+              {order.isWalgreens ? (
+                <p className="pt-1 text-xs text-v2-muted">{WALGREENS_COPY.twoPayments}</p>
               ) : null}
             </dl>
           ) : (
@@ -904,6 +976,17 @@ export function BookOrderPanel({ order, withoutPage, leftOut, openRow, onOpenRow
         </div>
       ) : null}
 
+      {localPrintOpen ? (
+        <LocalPrintPartnerModal
+          value={order.pickupStore}
+          onClose={() => setLocalPrintOpen(false)}
+          onDone={(store) => {
+            setLocalPrintOpen(false);
+            order.choosePickupStore(store);
+            proceedFormat("walgreens", "click");
+          }}
+        />
+      ) : null}
       {designerOpen ? (
         <V2Modal icon={<Palette />} title="Cover" onClose={() => setDesignerOpen(false)} maxWidthClass="max-w-3xl">
           <div className="px-4 pb-6 pt-1 sm:px-7">
@@ -930,7 +1013,11 @@ export function BookOrderPanel({ order, withoutPage, leftOut, openRow, onOpenRow
           editsPerPhoto={pkgCode.bundle.editsPerPage}
           to={switchTo.id}
           otherPrintCents={
-            switchTo.id !== "digital" ? (order.formatPrices[switchTo.id]?.bookCents ?? null) : order.digitalCents
+            switchTo.id === "digital"
+              ? order.digitalCents
+              : switchTo.id === "walgreens"
+                ? order.walgreensCents
+                : (order.formatPrices[switchTo.id]?.bookCents ?? null)
           }
           onKeep={() => setSwitchTo(null)}
           onSwitch={() => {

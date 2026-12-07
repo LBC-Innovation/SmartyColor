@@ -1,4 +1,5 @@
 import type { ShippingChoice, ShippingLevel } from "@/lib/orders/shippingLevels";
+import type { WalgreensStore, WalgreensStoreSearch } from "@/lib/walgreens/types";
 import type { AdminUser, ApiResult, User } from "@/lib/api/types";
 import type { FeatureAccess } from "@/lib/auth/features";
 import type { OAuthProvider } from "@/lib/auth/oauthProviders";
@@ -639,6 +640,29 @@ export function createDigitalBookOrder(input: {
   pages: DigitalBookPage[];
 }): Promise<ApiResult<{ orderId: string; creditsBalanceCents: number; creditsAppliedCents: number }>> {
   return request("/orders/digital", {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+/** Buy the Same Day Print with Walgreens file (our fee only; Walgreens charges for printing). */
+export function createWalgreensBookOrder(input: {
+  projectTitle: string;
+  pages: DigitalBookPage[];
+  /** The front cover drawn in the browser, as a JPEG data URL. */
+  coverJpeg: string;
+  coverDesign: unknown;
+  store: WalgreensStore;
+}): Promise<ApiResult<{ orderId: string; creditsBalanceCents: number; creditsAppliedCents: number; handoffUrl: string }>> {
+  return request("/orders/walgreens", {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+/** Walgreens stores with a photo lab near a zip code. */
+export function searchWalgreensStores(input: { zip: string; radiusMiles: number }): Promise<ApiResult<WalgreensStoreSearch>> {
+  return request("/walgreens/stores", {
     method: "POST",
     body: JSON.stringify(input),
   });
