@@ -74,8 +74,14 @@ export function checkWordSearchSettings(
   return { data: { ...settings, wordTheme: checked.data }, error: null };
 }
 
+/**
+ * Bumped when the word-list prompt changes, so albums get a fresh word list and new pages a fresh
+ * puzzle. v2: names (characters, places) are allowed when the theme asks for them.
+ */
+const BANK_VERSION = "v2";
+
 function settingsKey(settings: WordSearchSettings, theme: string): string {
-  return `${settings.grade}|${theme.toLowerCase()}`;
+  return `${BANK_VERSION}|${settings.grade}|${theme.toLowerCase()}`;
 }
 
 /** One album's pages are given puzzles one at a time, so the bank is made once and pages differ. */

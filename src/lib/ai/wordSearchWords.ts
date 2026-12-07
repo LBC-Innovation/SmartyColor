@@ -41,7 +41,9 @@ Return ${BANK_SIZE} different words that clearly belong to the theme.
 - Each word is ONE word, letters A to Z only: no spaces, hyphens, apostrophes, numbers or accents.
 - Each word is ${rules.minLength} to ${rules.maxLength} letters long. Mix shorter and longer words.
 - Every word must be something a ${gradeLabel(input.grade).toLowerCase()} reader can read and would enjoy finding.
-- Family friendly only: nothing scary, violent, rude, romantic, political or brand-named. No character, movie or product names.
+- Family friendly only: nothing scary, violent, rude, romantic or political.
+- Names are fine when the theme asks for them (for example characters, places or things from a book, movie or show). Use one word of a name, such as a first name, last name or nickname, that is how readers know it. Spell names exactly as the original does. Don't invent names.
+- Prefer the names and words a fan would recognize first; fill the rest with words from the same world.
 - No plurals of a word already on the list, and no word that is part of another word on the list.
 - If the theme is not suitable for children, use a cheerful, general version of it instead.`;
 
