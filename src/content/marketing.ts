@@ -2135,14 +2135,28 @@ export const DESIGN_THEMES = {
  * plainly: ours for the book file, Walgreens' for printing. Never a Walgreens price, never a
  * promised pickup time. Walgreens' form options are from photo.walgreens.com, December 2026.
  */
+/** "Print locally": the partner-neutral steps before a print partner is chosen. */
+export const LOCAL_PRINT_COPY = {
+  modalTitle: "Print locally",
+  modalIntro: "Choose a print partner, then find a store near you to pick up your book.",
+  partnerLabel: "Print partner",
+  partnerPlaceholder: "Choose a print partner",
+  continueButton: "Continue",
+  rowLabel: "Print partner",
+  findPartner: "Find a local print partner",
+  choosePartner: "Choose a local print partner.",
+  formatBasis: "Our fee for the book file. The print partner charges for printing.",
+  formatPrintingExtra: "+ printing at the store",
+};
+
 export const WALGREENS_COPY = {
   /** The card on /studio/new ("Start with the book"). */
-  newAlbumTitle: "Print locally at Walgreens",
+  newAlbumTitle: "Print locally",
   newAlbumPriceUnit: " book file",
   newAlbumLines: [
     "Make your pages, then get one print-ready file",
-    "Print it and pick it up at a Walgreens near you",
-    "Walgreens charges separately for printing",
+    "Print it and pick it up at a local print partner near you",
+    "The print partner charges separately for printing",
   ],
   newAlbumNote: "Each new page uses a little of your wallet balance, like Print as you go.",
   newAlbumNoteGuest: "Create a free account to save your pages and buy the file.",

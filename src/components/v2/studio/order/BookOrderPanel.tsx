@@ -8,7 +8,7 @@ import { CreditPaymentLines } from "@/components/v2/studio/order/CreditPaymentLi
 import { AlertCircle, BookOpen, Check, ChevronDown, Gift, ImageOff, LayoutGrid, LifeBuoy, Loader2, Palette, Truck } from "lucide-react";
 import { PackagePriceSummary } from "@/components/v2/book-packages/PackagePriceSummary";
 import { SwitchBindingModal } from "@/components/v2/book-packages/SwitchBindingModal";
-import { BOOK_PACKAGES, WALGREENS_COPY } from "@/content/marketing";
+import { BOOK_PACKAGES, LOCAL_PRINT_COPY, WALGREENS_COPY } from "@/content/marketing";
 import { trackFormat } from "@/lib/marketing/events";
 import { track } from "@/lib/track";
 import { BookBindingPicker } from "@/components/v2/book-order/BookBindingPicker";
@@ -40,7 +40,7 @@ import { useMarketingNumbers } from "@/lib/marketing/useMarketingNumbers";
 import { GIFT_NOTE_MAX_CHARS } from "@/lib/orders/giftNote";
 import { withCoverPhoto } from "@/lib/print/bookCover";
 import { isDigitalFormat, walgreensPageLimitMessage, type BookBindingId, type BookFormatId } from "@/lib/print/bookBindings";
-import { WalgreensStorePicker } from "@/components/v2/studio/order/WalgreensStorePicker";
+import { LocalPrintPartnerModal, LocalPrintPartnerPicker } from "@/components/v2/studio/order/LocalPrintPartnerPicker";
 import { bookFormatFit } from "@/lib/print/bookPagePlan";
 import type { BookWizardPhotoPage } from "@/lib/print/bookWizardTypes";
 import type { PageFit } from "@/lib/print/pageLayout";
@@ -174,7 +174,7 @@ export function bookSteps(order: BookOrder): { row: OrderRow; label: string; sta
   }
   if (order.isWalgreens && order.signedIn) {
     // The Walgreens book's "Ship to" is the store the customer will pick it up from.
-    steps.push({ row: "ship", label: "Pickup store", state: order.formatChosen && order.pickupStore ? "done" : "todo" });
+    steps.push({ row: "ship", label: LOCAL_PRINT_COPY.rowLabel, state: order.formatChosen && order.pickupStore ? "done" : "todo" });
   }
   return steps;
 }
@@ -199,7 +199,7 @@ export function confirmBlocker(order: BookOrder): string | null {
     return order.isWalgreens
       ? (walgreensPageLimitMessage(order.contentCount) ?? `${order.binding.shortLabel} holds up to ${order.binding.maxPages} pages.`)
       : `${order.binding.shortLabel} holds up to ${order.binding.maxPages} pages.`;
-  if (order.isWalgreens && !order.pickupStore) return "Choose a Walgreens store.";
+  if (order.isWalgreens && !order.pickupStore) return LOCAL_PRINT_COPY.choosePartner;
   if (!order.isDigital && !order.addressesReady) return "Add a shipping address.";
   if (!order.isDigital && !order.shippingChosen && !order.quoteLoading) return "Choose a shipping speed.";
   if (order.quoteLoading) return "Getting the price…";
@@ -270,7 +270,16 @@ export function BookOrderPanel({ order, withoutPage, leftOut, openRow, onOpenRow
   // the package then pays nothing toward printing.
   const pkgCode = order.albumPurchaseCode?.source === "package" ? order.albumPurchaseCode : null;
   const [switchTo, setSwitchTo] = useState<{ id: BookFormatId; via: "click" | "arrow" } | null>(null);
+  /** "Print locally" was clicked: the partner and store are chosen in a dialog first. */
+  const [localPrintOpen, setLocalPrintOpen] = useState(false);
   function requestFormat(id: BookFormatId, via: "click" | "arrow") {
+    if (id === "walgreens" && via === "click") {
+      setLocalPrintOpen(true);
+      return;
+    }
+    proceedFormat(id, via);
+  }
+  function proceedFormat(id: BookFormatId, via: "click" | "arrow") {
     if (pkgCode && order.formatChosen && !order.isDigital && order.bindingId === pkgCode.bundle.bindingId && id !== order.bindingId) {
       setSwitchTo({ id, via });
       return;
@@ -711,14 +720,14 @@ export function BookOrderPanel({ order, withoutPage, leftOut, openRow, onOpenRow
         <Row
           id={`${idBase}-ship`}
           number={4}
-          label="Pickup store"
-          summary={order.pickupStore ? order.pickupStore.name : "Find a Walgreens"}
+          label={LOCAL_PRINT_COPY.rowLabel}
+          summary={order.pickupStore ? `Walgreens, ${order.pickupStore.name}` : LOCAL_PRINT_COPY.findPartner}
           state={stateOf("ship")}
           open={order.formatChosen && openRow === "ship"}
           onToggle={() => toggle("ship")}
           disabled={!order.formatChosen}
         >
-          <WalgreensStorePicker
+          <LocalPrintPartnerPicker
             value={order.pickupStore}
             onChange={(store) => {
               order.choosePickupStore(store);
@@ -967,6 +976,17 @@ export function BookOrderPanel({ order, withoutPage, leftOut, openRow, onOpenRow
         </div>
       ) : null}
 
+      {localPrintOpen ? (
+        <LocalPrintPartnerModal
+          value={order.pickupStore}
+          onClose={() => setLocalPrintOpen(false)}
+          onDone={(store) => {
+            setLocalPrintOpen(false);
+            order.choosePickupStore(store);
+            proceedFormat("walgreens", "click");
+          }}
+        />
+      ) : null}
       {designerOpen ? (
         <V2Modal icon={<Palette />} title="Cover" onClose={() => setDesignerOpen(false)} maxWidthClass="max-w-3xl">
           <div className="px-4 pb-6 pt-1 sm:px-7">

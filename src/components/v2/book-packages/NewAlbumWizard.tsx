@@ -9,6 +9,8 @@ import { useV2Studio } from "@/components/v2/V2StudioProvider";
 import { PackagePay } from "@/components/v2/book-packages/PackagePay";
 import { PackageReturn } from "@/components/v2/book-packages/PackageReturn";
 import { markLocalPrintAlbum } from "@/components/v2/studio/order/bookOrderStorage";
+import { LocalPrintPartnerModal } from "@/components/v2/studio/order/LocalPrintPartnerPicker";
+import type { WalgreensStore } from "@/lib/walgreens/types";
 import { walgreensFeeCents } from "@/lib/walgreens/fee";
 import { PackageTiles, type PackagesLoad } from "@/components/v2/book-packages/PackageTiles";
 import { ThemeStep } from "@/components/v2/book-packages/ThemeStep";
@@ -188,7 +190,10 @@ export function NewAlbumWizard() {
     track("package_viewed", { count: packages.length, signed_in: signedIn, intent: readTrackIntent() });
   }, [onStepOne, load.status, packages.length, signedIn]);
 
-  const justPages = useCallback(async (localPrint = false) => {
+  /** "Print locally" opens the partner and store dialog before the album is made. */
+  const [localPrintOpen, setLocalPrintOpen] = useState(false);
+
+  const justPages = useCallback(async (localPrint: WalgreensStore | null = null) => {
     if (creatingPages) return;
     setCreatingPages(true);
     track("album_started", { mode: localPrint ? "local_print" : "pages" });
@@ -201,7 +206,7 @@ export function NewAlbumWizard() {
         return;
       }
       attachYearAlbumIntent(res.data.id);
-      if (localPrint) markLocalPrintAlbum(res.data.id);
+      if (localPrint) markLocalPrintAlbum(res.data.id, localPrint);
       // Same path as a package: choose a theme first, then the album opens for its photos.
       router.replace(`/studio/new?step=theme&flow=pages&album=${encodeURIComponent(res.data.id)}`);
       return;
@@ -432,6 +437,7 @@ export function NewAlbumWizard() {
       ) : null;
   } else {
     content = (
+      <>
       <PackageTiles
         load={load}
         signedIn={signedIn}
@@ -440,11 +446,22 @@ export function NewAlbumWizard() {
         onChoose={onChoose}
         onJustPages={() => void justPages()}
         localPrintPriceCents={localPrintCents}
-        onLocalPrint={() => void justPages(true)}
+        onLocalPrint={() => setLocalPrintOpen(true)}
         onRetry={reload}
         onBack={firstAlbum ? undefined : goBack}
         yearAlbum={yearAlbum}
       />
+      {localPrintOpen ? (
+        <LocalPrintPartnerModal
+          value={null}
+          onClose={() => setLocalPrintOpen(false)}
+          onDone={(store) => {
+            setLocalPrintOpen(false);
+            void justPages(store);
+          }}
+        />
+      ) : null}
+      </>
     );
   }
 

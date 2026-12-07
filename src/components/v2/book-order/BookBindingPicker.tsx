@@ -2,6 +2,7 @@
 
 import { useId, useMemo, useRef, type KeyboardEvent } from "react";
 import { Check, Download, Loader2, Store } from "lucide-react";
+import { LOCAL_PRINT_COPY } from "@/content/marketing";
 import { formatCredits } from "@/lib/credits/money";
 import {
   BINDING_PHOTOS,
@@ -161,7 +162,7 @@ function FormatThumb({ id, className }: { id: BookFormatId; className?: string }
 /** Why a format can't be picked, and what would unlock it. Shown on the card. */
 function unfitReason(id: BookFormatId, fit: BookFormatFit, count: number, blankBacks: boolean): string {
   if (fit.tooMany && id === "walgreens") {
-    return `Walgreens binds up to ${WALGREENS_FORMAT.maxPages} pages plus the covers, you have ${count}`;
+    return `Holds up to ${WALGREENS_FORMAT.maxPages} pages plus the covers, you have ${count}`;
   }
   if (fit.tooMany) {
     return `Holds up to ${getBookFormat(id, blankBacks).maxPages} pages${blankBacks ? " with blank backs" : ""}, you have ${count}`;
@@ -248,7 +249,7 @@ export function BookBindingPicker({
         const basis = unavailable
           ? unfitReason(card.id, fit, contentPageCount, blankBacks)
           : card.walgreens
-            ? "Our fee for the book file. Walgreens charges for printing."
+            ? LOCAL_PRINT_COPY.formatBasis
             : card.digital
             ? "Instant PDF"
             : !price
@@ -362,7 +363,7 @@ export function BookBindingPicker({
                   ) : priced && !includedId ? (
                     <span className="shrink-0 text-v2-muted">+ shipping &amp; tax</span>
                   ) : card.walgreens && !unavailable ? (
-                    <span className="shrink-0 text-v2-muted">+ Walgreens printing</span>
+                    <span className="shrink-0 text-v2-muted">{LOCAL_PRINT_COPY.formatPrintingExtra}</span>
                   ) : null}
                 </span>
               </span>
@@ -436,7 +437,7 @@ export function BookBindingPicker({
               ) : card.walgreens ? (
                 <>
                   {formatCredits(walgreensPriceCents!)}
-                  <span className="text-sm font-semibold text-v2-muted">+ Walgreens printing</span>
+                  <span className="text-sm font-semibold text-v2-muted">{LOCAL_PRINT_COPY.formatPrintingExtra}</span>
                 </>
               ) : card.digital ? (
                 digitalPriceCents != null ? formatCredits(digitalPriceCents) : card.headline

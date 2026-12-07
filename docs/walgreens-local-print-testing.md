@@ -40,10 +40,10 @@ Walgreens Document Printing refuses an upload over 10 MB. To fit, the Walgreens 
 
 ## Where it shows up
 
-- `/studio/new`: "Print locally at Walgreens" card. It starts an album like "Print as you go"; that album's book order then opens with Walgreens chosen (remembered in this browser only).
-- Book order panel: Walgreens card, "Pickup store" step, instructions screen, "Download and continue to Walgreens".
+- `/studio/new`: "Print locally" card. It opens a dialog: choose a print partner (Walgreens is the only one), search by zip code, pick a store, Continue. That starts an album like "Print as you go", and its book order opens on Print locally with that store already chosen (remembered in this browser only).
+- Book order panel: the "Print locally" format card opens the same dialog, and finishing it selects the format and the store. The "Print partner" step says "Find a local print partner" until a store is chosen, and has the same partner select and store search inline. Then the instructions screen and "Download and continue to Walgreens".
 - My orders: labelled "Print locally"; the order page shows the store, the instructions and the hand-off button.
-- Admin: "Walgreens pickup" label and "Pickup store" row in the order drawer.
+- Admin: "Print locally" label and "Pickup store" row in the order drawer.
 
 ## Things to look at while testing
 

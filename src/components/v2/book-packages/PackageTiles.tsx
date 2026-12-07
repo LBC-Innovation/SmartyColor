@@ -231,7 +231,7 @@ function PrintAsYouGoCard({
   );
 }
 
-/** "Print locally at Walgreens": make pages, then buy one print-ready file to print at a store. */
+/** "Print locally": make pages, then buy one print-ready file to print at a store. */
 function LocalPrintCard({
   signedIn,
   priceCents,

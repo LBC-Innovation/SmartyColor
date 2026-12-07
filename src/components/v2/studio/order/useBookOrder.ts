@@ -19,7 +19,7 @@ import {
   storeAddress,
   storeCover,
   storeFormat,
-  isLocalPrintAlbum,
+  localPrintAlbum,
 } from "@/components/v2/studio/order/bookOrderStorage";
 import { useAuth } from "@/context/AuthContext";
 import * as api from "@/lib/api/client";
@@ -677,8 +677,10 @@ export function useBookOrder({
       setAlbumLookup({ projectId, cartId: found?.id ?? null });
       // An album started from the "Print locally" card opens its book on Walgreens, unless it
       // already has a saved book (that restores the customer's own pick).
-      if (!found && !api.isError(result) && walgreensOn && isLocalPrintAlbum(projectId)) {
+      const localPrint = !found && !api.isError(result) && walgreensOn ? localPrintAlbum(projectId) : null;
+      if (localPrint) {
         setChosenBindingId((current) => current ?? "walgreens");
+        if (localPrint.store) setPickupStore((current) => current ?? localPrint.store);
       }
     });
     return () => {
