@@ -1,13 +1,15 @@
 "use client";
 
 import { useId, useMemo, useRef, type KeyboardEvent } from "react";
-import { Check, Download, Loader2 } from "lucide-react";
+import { Check, Download, Loader2, Store } from "lucide-react";
 import { formatCredits } from "@/lib/credits/money";
 import {
   BINDING_PHOTOS,
   BOOK_BINDINGS,
   DIGITAL_FORMAT,
   getBookFormat,
+  isDigitalFormat,
+  WALGREENS_FORMAT,
   withBlankBacks,
   type BookBindingId,
   type BookFormatId,
@@ -55,6 +57,11 @@ type Props = {
   recommendedId?: BookFormatId;
   /** The print-at-home PDF's price, from the price list. */
   digitalPriceCents?: number | null;
+  /**
+   * Our fee for the Same Day Print with Walgreens file. Null hides the card: the option is off,
+   * or its price item is unpriced or not billable.
+   */
+  walgreensPriceCents?: number | null;
   /** "list" stacks the cards in one column, for narrow panels and sheets. */
   layout?: "grid" | "list";
   /** Each page printed on its own sheet with a blank back: the printed formats hold half as many. */
@@ -76,12 +83,28 @@ type Card = {
   /** Page rules for a printed format, shown under its price. */
   pageRule?: string;
   digital?: boolean;
+  /** Same Day Print with Walgreens: our fee here, printing paid to Walgreens. */
+  walgreens?: boolean;
 };
 
 const PRINT_IDS = Object.keys(BOOK_BINDINGS) as BookBindingId[];
 
-function formatCards(blankBacks: boolean): Card[] {
+function formatCards(blankBacks: boolean, withWalgreens: boolean): Card[] {
   return [
+    ...(withWalgreens
+      ? [
+          {
+            id: WALGREENS_FORMAT.id,
+            title: WALGREENS_FORMAT.label,
+            blurb: WALGREENS_FORMAT.blurb,
+            headline: "Pick up at a local store",
+            detail: `Up to ${WALGREENS_FORMAT.maxPages} pages`,
+            pageRule: `Up to ${WALGREENS_FORMAT.maxPages} pages`,
+            digital: true,
+            walgreens: true,
+          } satisfies Card,
+        ]
+      : []),
     {
       id: DIGITAL_FORMAT.id,
       title: DIGITAL_FORMAT.shortLabel,
@@ -112,7 +135,7 @@ function formatCards(blankBacks: boolean): Card[] {
  * every row lines up.
  */
 function FormatThumb({ id, className }: { id: BookFormatId; className?: string }) {
-  const photo = id === "digital" ? null : BINDING_PHOTOS[id];
+  const photo = isDigitalFormat(id) ? null : BINDING_PHOTOS[id];
   return (
     <span
       className={cn("block shrink-0 overflow-hidden rounded-lg border border-gray-200 bg-v2-bg-subtle", className)}
@@ -122,6 +145,10 @@ function FormatThumb({ id, className }: { id: BookFormatId; className?: string }
       {photo ? (
         // eslint-disable-next-line @next/next/no-img-element
         <img src={photo.src} alt="" width={photo.width} height={photo.height} className="h-full w-full object-cover" loading="lazy" decoding="async" />
+      ) : id === "walgreens" ? (
+        <span className="flex h-full w-full items-center justify-center bg-v2-primary-light text-v2-primary">
+          <Store className="h-5 w-5" />
+        </span>
       ) : (
         <span className="flex h-full w-full items-center justify-center bg-v2-primary-light text-v2-primary">
           <Download className="h-5 w-5" />
@@ -133,6 +160,9 @@ function FormatThumb({ id, className }: { id: BookFormatId; className?: string }
 
 /** Why a format can't be picked, and what would unlock it. Shown on the card. */
 function unfitReason(id: BookFormatId, fit: BookFormatFit, count: number, blankBacks: boolean): string {
+  if (fit.tooMany && id === "walgreens") {
+    return `Walgreens binds up to ${WALGREENS_FORMAT.maxPages} pages plus the covers, you have ${count}`;
+  }
   if (fit.tooMany) {
     return `Holds up to ${getBookFormat(id, blankBacks).maxPages} pages${blankBacks ? " with blank backs" : ""}, you have ${count}`;
   }
@@ -151,6 +181,7 @@ export function BookBindingPicker({
   contentPageCount = 0,
   recommendedId,
   digitalPriceCents = null,
+  walgreensPriceCents = null,
   layout = "grid",
   blankBacks = false,
   includedId = null,
@@ -158,7 +189,8 @@ export function BookBindingPicker({
   packageIncluded = false,
 }: Props) {
   const includedPrice = includedId ? prices[includedId] : undefined;
-  const CARDS = useMemo(() => formatCards(blankBacks), [blankBacks]);
+  const showWalgreens = walgreensPriceCents != null;
+  const CARDS = useMemo(() => formatCards(blankBacks, showWalgreens), [blankBacks, showWalgreens]);
   const filtering = contentPageCount > 0;
   const idBase = useId();
   const groupRef = useRef<HTMLDivElement>(null);
@@ -166,9 +198,9 @@ export function BookBindingPicker({
     filtering && !bookFormatFit(contentPageCount, getBookFormat(card.id, blankBacks)).fits;
   const fitCount = CARDS.filter((c) => !isUnavailable(c)).length;
   // Best fit first, then the other printed formats that work, then those that can't be picked,
-  // and print-at-home last.
+  // then Walgreens pickup, and print-at-home last.
   const rank = (card: Card) =>
-    card.digital ? 3 : isUnavailable(card) ? 2 : card.id === recommendedId ? 0 : 1;
+    card.walgreens ? 3 : card.digital ? 4 : isUnavailable(card) ? 2 : card.id === recommendedId ? 0 : 1;
   const ordered = CARDS.map((card, index) => ({ card, index }))
     .sort((a, b) => rank(a.card) - rank(b.card) || a.index - b.index)
     .map(({ card }) => card);
@@ -215,7 +247,9 @@ export function BookBindingPicker({
         // What the price is for; the format's page rules follow on their own line.
         const basis = unavailable
           ? unfitReason(card.id, fit, contentPageCount, blankBacks)
-          : card.digital
+          : card.walgreens
+            ? "Our fee for the book file. Walgreens charges for printing."
+            : card.digital
             ? "Instant PDF"
             : !price
               ? card.detail
@@ -237,7 +271,9 @@ export function BookBindingPicker({
             ? basis
             : priced
               ? basis
-              : [card.digital ? "Instant PDF" : card.headline, card.pageRule ?? card.detail].filter(Boolean).join(" · ");
+              : card.walgreens
+                ? `${card.headline} · ${card.pageRule}`
+                : [card.digital ? "Instant PDF" : card.headline, card.pageRule ?? card.detail].filter(Boolean).join(" · ");
           return (
             <button
               key={card.id}
@@ -251,7 +287,7 @@ export function BookBindingPicker({
               data-format-id={card.id}
               onClick={() => onChange(card.id, "click")}
               className={cn(
-                "flex w-full items-start gap-3 rounded-xl border-2 px-3 py-2.5 text-left transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-v2-primary",
+                "flex w-full min-w-0 items-start gap-3 rounded-xl border-2 px-3 py-2.5 text-left transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-v2-primary",
                 unavailable
                   ? "cursor-not-allowed border-gray-200 bg-v2-bg-subtle"
                   : selected
@@ -273,7 +309,10 @@ export function BookBindingPicker({
               <span className={cn("min-w-0 flex-1", unavailable && "opacity-60")}>
                 <span className="flex items-baseline justify-between gap-2">
                   <span className="flex min-w-0 items-center gap-1.5">
-                    <span id={`${idBase}-${card.id}-title`} className="truncate text-base font-bold text-v2-ink">
+                    <span
+                      id={`${idBase}-${card.id}-title`}
+                      className={cn("text-base font-bold text-v2-ink", card.walgreens ? "leading-snug" : "truncate")}
+                    >
                       {card.title}
                     </span>
                     {card.id === recommendedId && !unavailable && fitCount > 1 ? (
@@ -304,6 +343,8 @@ export function BookBindingPicker({
                       ) : (
                         <span className="text-sm font-bold text-v2-ink">Extra cost</span>
                       )
+                    ) : card.walgreens ? (
+                      <span className="text-base font-bold text-v2-ink">{formatCredits(walgreensPriceCents!)}</span>
                     ) : card.digital && includedId ? (
                       <span className="text-sm font-bold text-v2-ink">Not included</span>
                     ) : priced ? (
@@ -320,6 +361,8 @@ export function BookBindingPicker({
                     <span className="shrink-0 text-v2-success-text">{includedNote ?? "Paid by your code"}</span>
                   ) : priced && !includedId ? (
                     <span className="shrink-0 text-v2-muted">+ shipping &amp; tax</span>
+                  ) : card.walgreens && !unavailable ? (
+                    <span className="shrink-0 text-v2-muted">+ Walgreens printing</span>
                   ) : null}
                 </span>
               </span>
@@ -389,6 +432,11 @@ export function BookBindingPicker({
                 <>
                   {formatCredits(price.bookCents!)}
                   <span className="text-sm font-semibold text-v2-muted">+ shipping &amp; tax</span>
+                </>
+              ) : card.walgreens ? (
+                <>
+                  {formatCredits(walgreensPriceCents!)}
+                  <span className="text-sm font-semibold text-v2-muted">+ Walgreens printing</span>
                 </>
               ) : card.digital ? (
                 digitalPriceCents != null ? formatCredits(digitalPriceCents) : card.headline

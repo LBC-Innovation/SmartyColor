@@ -4,7 +4,6 @@ import { useEffect, useState, type ReactNode } from "react";
 import { X } from "lucide-react";
 import { BookCoverCanvas } from "@/components/v2/book-order/BookCoverCanvas";
 import type { BookOrder } from "@/components/v2/studio/order/useBookOrder";
-import type { BookBindingId } from "@/lib/print/bookBindings";
 
 /**
  * The book being built, as one card beside the gallery (desktop): the cover and title on top,
@@ -26,7 +25,7 @@ export function BookOrderCard({
   leaving?: boolean;
   children: ReactNode;
 }) {
-  const printed = !order.isDigital && order.formatChosen;
+  const printed = order.hasCover && order.formatChosen;
   const facts = [
     `${order.contentCount} ${order.contentCount === 1 ? "page" : "pages"}`,
     order.formatChosen ? order.binding.shortLabel : null,
@@ -48,7 +47,7 @@ export function BookOrderCard({
             <BookCoverCanvas
               design={order.coverDesign}
               sources={order.coverSources}
-              bindingId={order.bindingId as BookBindingId}
+              bindingId={order.coverBindingId}
               loading={order.coverPicturesLoading}
               className="w-full"
             />

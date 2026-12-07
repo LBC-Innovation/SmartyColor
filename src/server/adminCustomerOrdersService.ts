@@ -14,7 +14,7 @@ import { getBookBinding, isPrintBindingId } from "@/lib/print/bookBindings";
 import { getSupabaseAdmin } from "@/lib/supabase/service";
 import { luluConfigured } from "@/server/lulu/config";
 import { fetchLuluPrintJob, type LuluPrintJob } from "@/server/lulu/printJobs";
-import { mapAdminOrder, syncOrderFromLulu, type AdminOrderRow } from "@/server/ordersService";
+import { attachPickupStores, mapAdminOrder, syncOrderFromLulu, type AdminOrderRow } from "@/server/ordersService";
 
 /**
  * The customer drawer's Orders tab: what someone bought, where each book is, and where their money
@@ -39,7 +39,7 @@ const LIST_COLUMNS = `
   contact_email, canceled_at, cancel_reason, refunded_cents, deleted_at, lulu_print_job_id, lulu_status_name,
   lulu_production_due_at, fulfillment, subtotal_cents, shipping_cents, tax_cents, lulu_cost_cents, covered_cents,
   credits_applied, shipping_level, paid_at, shipped_at, delivered_at, estimated_delivery_min, estimated_delivery_max,
-  tracking_number, shipping_address, is_gift, print_products ( name )
+  tracking_number, shipping_address, is_gift, price_sku, print_products ( name )
 `;
 
 const CODE_COLUMNS =
@@ -171,7 +171,7 @@ export async function listCustomerPurchases(userId: string): Promise<ApiResult<A
     if (codesRes.error) throw new Error(codesRes.error.message);
     if (sessionsRes.error) throw new Error(sessionsRes.error.message);
 
-    const orders = (ordersRes.data as unknown as ListRow[]).map(toListItem);
+    const orders = await attachPickupStores((ordersRes.data as unknown as ListRow[]).map(toListItem));
     const codes = (codesRes.data ?? []) as CodeRow[];
     const names = await projectNames(codes.map((c) => c.project_id));
 

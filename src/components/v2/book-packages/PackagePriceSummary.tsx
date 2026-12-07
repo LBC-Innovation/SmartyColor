@@ -73,7 +73,8 @@ export function PackagePriceSummary({
   // What is left of the amount due once shipping and its tax are taken out: printing past the package.
   const extraPrint = onPackageBinding ? Math.max(0, due - (shipping + tax - prepaid)) : 0;
   const chosen = order.bindingId;
-  const otherName = chosen === "digital" ? "print-at-home PDF" : BOOK_BINDINGS[chosen].shortLabel.toLowerCase();
+  const otherName =
+    chosen === "digital" ? "print-at-home PDF" : chosen === "walgreens" ? "Walgreens PDF" : BOOK_BINDINGS[chosen].shortLabel.toLowerCase();
 
   let sub: string;
   if (!ready) sub = "Checking your price…";

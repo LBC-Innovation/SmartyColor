@@ -1,5 +1,7 @@
 import type { BookFulfillment, BookOrderStatus, BookPaymentMethod, ShippingAddress } from "@/lib/orders/types";
 
+import type { WalgreensStore } from "@/lib/walgreens/types";
+
 export type AdminUserOrderSummary = {
   id: string;
   projectTitle: string | null;
@@ -37,6 +39,10 @@ export type AdminUserOrderSummary = {
   coveredCents?: number;
   /** Paid from the wallet when the order was placed. */
   creditsAppliedCents?: number | null;
+  /** The catalog item it was charged as (`book.walgreens_local` for Same Day Print with Walgreens). */
+  priceSku?: string | null;
+  /** Same Day Print with Walgreens: the store the customer picked. */
+  pickupStore?: WalgreensStore | null;
 };
 
 // --- Customer drawer: Orders tab ----------------------------------------------------------------

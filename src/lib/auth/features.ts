@@ -67,3 +67,10 @@ export function homePathFor(access: FeatureAccess): string {
  * "New album" keeps the old behavior (see src/server/bookPackagesService.ts).
  */
 export const BOOK_PACKAGES_ENABLED = process.env.NEXT_PUBLIC_BOOK_PACKAGES !== "off";
+
+/**
+ * Feature switch for "Same Day Print with Walgreens" in the book format picker. Off unless
+ * NEXT_PUBLIC_WALGREENS_LOCAL is "on". Even when on, the option hides while its price item
+ * (`book.walgreens_local`) is not billable or priced at $0 (see `walgreensFeeCents`).
+ */
+export const WALGREENS_LOCAL_ENABLED = process.env.NEXT_PUBLIC_WALGREENS_LOCAL === "on";

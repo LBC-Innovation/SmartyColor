@@ -5,7 +5,8 @@
 import type { BookCartPageEntry } from "@/lib/orders/cartTypes";
 import { EMPTY_SHIPPING_ADDRESS } from "@/lib/orders/shippingAddress";
 import type { ShippingAddress } from "@/lib/orders/types";
-import { isPrintBindingId, type BookFormatId } from "@/lib/print/bookBindings";
+import { isBookFormatId, type BookFormatId } from "@/lib/print/bookBindings";
+import { WALGREENS_LOCAL_ENABLED } from "@/lib/auth/features";
 import { normalizeCoverDesign, type BookCoverDesign } from "@/lib/print/bookCover";
 import type { BookWizardPage } from "@/lib/print/bookWizardTypes";
 
@@ -76,7 +77,7 @@ export function readStoredFormat(): BookFormatId | null {
   if (typeof window === "undefined") return null;
   try {
     const raw = sessionStorage.getItem(FORMAT_STORAGE_KEY);
-    return isPrintBindingId(raw) || raw === "digital" ? raw : null;
+    return isBookFormatId(raw) && (raw !== "walgreens" || WALGREENS_LOCAL_ENABLED) ? raw : null;
   } catch {
     return null;
   }

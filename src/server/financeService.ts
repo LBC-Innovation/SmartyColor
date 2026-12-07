@@ -77,6 +77,7 @@ const PRODUCT_SKU: Record<string, string> = {
   "coloring-book-saddle-bw-85x11": "book.print.saddle_stitch",
   "coloring-book-coil-bw-85x11": "book.print.coil_bound",
   "coloring-book-digital-pdf": "book.digital",
+  "coloring-book-walgreens-pdf": "book.walgreens_local",
 };
 
 /** Statuses where the customer has paid and Lulu is (or was) making the book. */

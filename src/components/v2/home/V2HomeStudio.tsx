@@ -36,7 +36,7 @@ import * as library from "@/lib/library/client";
 import type { LibraryProject } from "@/lib/library/types";
 import { bookCartHref, type BookCartSummary } from "@/lib/orders/cartTypes";
 import type { BookOrderStatus, BookOrderSummary } from "@/lib/orders/types";
-import { getBookFormat, isPrintBindingId } from "@/lib/print/bookBindings";
+import { getBookFormat, isBookFormatId } from "@/lib/print/bookBindings";
 import { STUDIO_PATH } from "@/lib/v2/guestSession";
 import { BOOK_PACKAGES_ENABLED } from "@/lib/auth/features";
 
@@ -67,7 +67,7 @@ function ordersToTrack(orders: BookOrderSummary[]): BookOrderSummary[] {
 const TRACK_LIMIT = 4;
 
 function cartFormatName(bindingId: string | null): string | null {
-  if (bindingId === "digital" || isPrintBindingId(bindingId)) return getBookFormat(bindingId).shortLabel;
+  if (isBookFormatId(bindingId)) return getBookFormat(bindingId).shortLabel;
   return null;
 }
 

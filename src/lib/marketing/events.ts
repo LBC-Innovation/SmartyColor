@@ -1,11 +1,11 @@
 import type { CtaLocation, CtaTarget, LandingIntent } from "@/content/marketing";
-import { bindingIdForProduct, DIGITAL_FORMAT, type BookFormatId } from "@/lib/print/bookBindings";
+import { bindingIdForProduct, DIGITAL_FORMAT, WALGREENS_FORMAT, type BookFormatId } from "@/lib/print/bookBindings";
 
 /**
  * The only events sent to analytics and ad platforms, and the only params each may carry.
  * Never add photos, page images, album names, captions or anyone's name here.
  */
-export type TrackFormat = "stapled" | "paperback" | "spiral" | "digital";
+export type TrackFormat = "stapled" | "paperback" | "spiral" | "digital" | "walgreens";
 
 /** The landing page the visit started from ("default" for the homepage or anything unknown). */
 export type TrackIntent = LandingIntent;
@@ -46,6 +46,15 @@ export type TrackEventParams = {
   package_binding_switched: { from: TrackFormat; to: TrackFormat };
   /** Someone opened a Seek & Find answer key (usually by scanning the book's QR code). */
   seek_answers_viewed: { medium: "qr" | "other" };
+  // Same Day Print with Walgreens. Never a zip code, address or store name: counts and positions only.
+  /** The Walgreens card was shown in the format picker (once per book panel). */
+  walgreens_option_viewed: { where: "format_picker" };
+  /** A store search finished. `sample` is 1 when no API key is set and fake stores came back. */
+  walgreens_store_search: { radius_miles: number; result_count: number; sample: 0 | 1; ok: 0 | 1 };
+  /** A store was picked; `position` is its place in the list (1 = nearest). */
+  walgreens_store_selected: { position: number; result_count: number };
+  /** "Download and continue to Walgreens" was tapped. */
+  walgreens_handoff_clicked: { popup_blocked: 0 | 1 };
 };
 
 export type TrackEvent = keyof TrackEventParams;
@@ -58,6 +67,7 @@ const FORMAT_FOR_BINDING: Record<BookFormatId, TrackFormat> = {
   perfect_bound: "paperback",
   coil_bound: "spiral",
   digital: "digital",
+  walgreens: "walgreens",
 };
 
 export function trackFormat(id: BookFormatId): TrackFormat {
@@ -67,6 +77,7 @@ export function trackFormat(id: BookFormatId): TrackFormat {
 /** Format of an order from its product id (paperback if the product is unknown). */
 export function trackFormatForProduct(productId: string): TrackFormat {
   if (productId === DIGITAL_FORMAT.productId) return "digital";
+  if (productId === WALGREENS_FORMAT.productId) return "walgreens";
   const bindingId = bindingIdForProduct(productId);
   return bindingId ? trackFormat(bindingId) : "paperback";
 }
@@ -116,6 +127,10 @@ export const VENDOR_EVENT_NAMES: Record<
   package_extra_confirmed: { ga4: "package_extra_confirmed", meta: { name: "PackageExtraConfirmed", custom: true }, pinterest: null, tiktok: null },
   package_binding_switched: { ga4: "package_binding_switched", meta: { name: "PackageBindingSwitched", custom: true }, pinterest: null, tiktok: null },
   seek_answers_viewed: { ga4: "seek_answers_viewed", meta: { name: "SeekAnswersViewed", custom: true }, pinterest: null, tiktok: null },
+  walgreens_option_viewed: { ga4: "walgreens_option_viewed", meta: { name: "WalgreensOptionViewed", custom: true }, pinterest: null, tiktok: null },
+  walgreens_store_search: { ga4: "walgreens_store_search", meta: { name: "WalgreensStoreSearch", custom: true }, pinterest: null, tiktok: null },
+  walgreens_store_selected: { ga4: "walgreens_store_selected", meta: { name: "WalgreensStoreSelected", custom: true }, pinterest: null, tiktok: null },
+  walgreens_handoff_clicked: { ga4: "walgreens_handoff_clicked", meta: { name: "WalgreensHandoffClicked", custom: true }, pinterest: null, tiktok: null },
 };
 
 /** Cookie set by "Do not sell or share my personal information". Honored in the browser and on the server. */

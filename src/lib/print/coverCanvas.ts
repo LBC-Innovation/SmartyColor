@@ -212,10 +212,13 @@ export async function drawFrontCover(
   return { lowestPpi, photoAspect };
 }
 
-/** The print-ready front cover: a 300 PPI JPEG, bleed included. */
-export async function renderFrontCoverJpeg(input: Omit<CoverRenderInput, "widthPx">): Promise<Blob> {
+/**
+ * The print-ready front cover: a 300 PPI JPEG, bleed included. `ppi` draws it smaller (the
+ * Walgreens file sends it with the order, where 200 PPI keeps the request small).
+ */
+export async function renderFrontCoverJpeg(input: Omit<CoverRenderInput, "widthPx">, ppi: number = COVER_PRINT_PPI): Promise<Blob> {
   const canvas = document.createElement("canvas");
-  await drawFrontCover(canvas, { ...input, widthPx: COVER_FRONT_WIDTH_IN * COVER_PRINT_PPI });
+  await drawFrontCover(canvas, { ...input, widthPx: COVER_FRONT_WIDTH_IN * ppi });
   const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.92));
   if (!blob) throw new Error("Could not prepare the cover image.");
   return blob;

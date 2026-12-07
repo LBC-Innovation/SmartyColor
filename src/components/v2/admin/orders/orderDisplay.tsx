@@ -5,6 +5,8 @@ import { StatusPill } from "@/components/v2/admin/ui";
 import { orderPagesLabel } from "@/lib/orders/blankBacks";
 import { statusLabel } from "@/lib/orders/fulfillmentTimeline";
 import type { AdminUserOrderSummary } from "@/lib/orders/adminTypes";
+import { WALGREENS_PRICE_SKU } from "@/lib/walgreens/fee";
+import { storeAddressLine } from "@/lib/walgreens/types";
 
 /** "Printed · Spiral · 24 pages" / "Print at home · 24 pages". */
 /** "Spiral", "Stapled" or "Paperback" from the print product's name. */
@@ -16,9 +18,15 @@ export function bindingLabel(productName: string): string | null {
   return null;
 }
 
+/** Same Day Print with Walgreens: a PDF the customer prints and picks up at Walgreens. */
+export function isWalgreensOrder(order: Pick<AdminUserOrderSummary, "priceSku">): boolean {
+  return order.priceSku === WALGREENS_PRICE_SKU;
+}
+
 /** Short form for tables: "Printed · Spiral · 8 pages". */
 export function bookLabel(order: AdminUserOrderSummary): string {
   const pages = orderPagesLabel(order.pageCount, order.blankBacks, { lined: order.linedBacks });
+  if (isWalgreensOrder(order)) return `Walgreens pickup · ${pages}`;
   if (order.fulfillment === "digital") return `Print at home · ${pages}`;
   const binding = bindingLabel(order.productName);
   return ["Printed", binding, pages].filter(Boolean).join(" · ");
@@ -27,6 +35,10 @@ export function bookLabel(order: AdminUserOrderSummary): string {
 /** Full form for the order drawer, with the product name and the printed side count. */
 export function bookLabelLong(order: AdminUserOrderSummary): string {
   const pages = orderPagesLabel(order.pageCount, order.blankBacks, { withPrinted: true, lined: order.linedBacks });
+  if (isWalgreensOrder(order)) {
+    const store = order.pickupStore;
+    return `Same Day Print with Walgreens · ${pages} (covers included)${store ? ` · ${store.name}, ${storeAddressLine(store)}` : ""}`;
+  }
   if (order.fulfillment === "digital") return `Print at home · ${pages}`;
   return `${order.productName} · ${pages}`;
 }

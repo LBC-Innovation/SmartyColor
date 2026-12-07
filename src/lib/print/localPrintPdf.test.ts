@@ -1,0 +1,23 @@
+import { PDFDocument } from "pdf-lib";
+import sharp from "sharp";
+import { describe, expect, it } from "vitest";
+import { isJpeg, wrapWithCovers } from "@/lib/print/localPrintPdf";
+
+describe("wrapWithCovers", () => {
+  it("puts the color front cover first and the back cover last, all US Letter", async () => {
+    const inside = await PDFDocument.create();
+    inside.addPage([612, 792]);
+    inside.addPage([612, 792]);
+    inside.addPage([612, 792]);
+    const frontJpeg = new Uint8Array(
+      await sharp({ create: { width: 175, height: 225, channels: 3, background: "#d33" } }).jpeg().toBuffer(),
+    );
+    expect(isJpeg(frontJpeg)).toBe(true);
+
+    const out = await PDFDocument.load(await wrapWithCovers(await inside.save(), { frontJpeg, backgroundColor: "#224488" }));
+    expect(out.getPageCount()).toBe(5);
+    for (const page of out.getPages()) {
+      expect(page.getSize()).toEqual({ width: 612, height: 792 });
+    }
+  });
+});

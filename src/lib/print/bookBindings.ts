@@ -1,6 +1,6 @@
 export type BookBindingId = "perfect_bound" | "saddle_stitch" | "coil_bound";
-/** A way to get the book: a print binding, or the print-at-home PDF. */
-export type BookFormatId = BookBindingId | "digital";
+/** A way to get the book: a print binding, the print-at-home PDF, or the PDF printed at Walgreens. */
+export type BookFormatId = BookBindingId | "digital" | "walgreens";
 
 export type BookBindingSpec = {
   id: BookFormatId;
@@ -92,7 +92,7 @@ export const BLANK_BACKS_DEFAULT = true;
  * multiple halve too. The PDF prints at home and never has blank backs.
  */
 export function withBlankBacks(spec: BookBindingSpec, blankBacks: boolean): BookBindingSpec {
-  if (!blankBacks || spec.id === "digital") return spec;
+  if (!blankBacks || isDigitalFormat(spec.id)) return spec;
   return {
     ...spec,
     minPages: Math.ceil(spec.minPages / 2),
@@ -126,13 +126,61 @@ export const DIGITAL_FORMAT: BookBindingSpec = {
   requiredOrientation: "portrait",
 };
 
-export function isDigitalFormat(id: BookFormatId): id is "digital" {
-  return id === "digital";
+/**
+ * Walgreens Document Printing caps a wirebound book at this many sheets, printed one side
+ * (photo.walgreens.com, December 2026). Our PDF spends two of them on the color covers.
+ */
+export const WALGREENS_MAX_SHEETS = 75;
+/** Front and back cover pages added around the inside pages of a Walgreens PDF. */
+export const WALGREENS_COVER_PAGES = 2;
+
+/**
+ * Same Day Print with Walgreens: one 8.5x11 PDF (color front cover, the inside pages, color back
+ * cover) that the customer uploads to Walgreens Document Printing, wirebound and single-sided.
+ * Never blank backs: Walgreens prints one side. The limits count inside pages only.
+ */
+export const WALGREENS_FORMAT: BookBindingSpec = {
+  id: "walgreens",
+  productId: "coloring-book-walgreens-pdf",
+  label: "Same Day Print with Walgreens",
+  description: "A print-ready PDF to upload to Walgreens and pick up at a local store.",
+  shortLabel: "Walgreens pickup",
+  blurb: "Get a print-ready file, then print it at a Walgreens near you. Walgreens charges separately for printing.",
+  podPackageId: "walgreens",
+  minPages: 1,
+  maxPages: WALGREENS_MAX_SHEETS - WALGREENS_COVER_PAGES,
+  pageMultiple: 1,
+  requiredOrientation: "portrait",
+};
+
+/**
+ * A format we deliver as a PDF download (print at home, or printed at Walgreens): no printer
+ * order, no shipping, no blank backs, a flat fee from the wallet.
+ */
+export function isDigitalFormat(id: BookFormatId): id is "digital" | "walgreens" {
+  return id === "digital" || id === "walgreens";
+}
+
+/** Same Day Print with Walgreens. */
+export function isWalgreensFormat(id: BookFormatId | null | undefined): id is "walgreens" {
+  return id === "walgreens";
+}
+
+/** Any format id this app knows, for values read back from storage or a URL. */
+export function isBookFormatId(value: unknown): value is BookFormatId {
+  return value === "digital" || value === "walgreens" || isPrintBindingId(value);
 }
 
 /** A format's spec; pass `blankBacks` for its limits as the customer counts pages. */
 export function getBookFormat(id: BookFormatId, blankBacks = false): BookBindingSpec {
-  return withBlankBacks(id === "digital" ? DIGITAL_FORMAT : BOOK_BINDINGS[id], blankBacks);
+  return withBlankBacks(id === "digital" ? DIGITAL_FORMAT : id === "walgreens" ? WALGREENS_FORMAT : BOOK_BINDINGS[id], blankBacks);
+}
+
+/** The message shown when a book has more pages than Walgreens can bind. */
+export function walgreensPageLimitMessage(pageCount: number): string | null {
+  const max = WALGREENS_FORMAT.maxPages;
+  if (pageCount <= max) return null;
+  return `Walgreens binds up to ${WALGREENS_MAX_SHEETS} sheets, and 2 are your front and back cover, so this book holds up to ${max} pages. You have ${pageCount}: leave ${pageCount - max} out or choose another format.`;
 }
 
 /**
