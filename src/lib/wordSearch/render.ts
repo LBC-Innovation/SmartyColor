@@ -52,14 +52,14 @@ function textSvg(
   return `<g transform="translate(${start.toFixed(1)} ${baseline.toFixed(1)}) scale(${scale} ${-scale})" fill="${opts.fill ?? "#000"}"${stroke}>${paths.join("")}</g>`;
 }
 
-/** Rounded outlines around each answer: all dark outlines first, then their white insides. */
-function answerCapsules(puzzle: WordSearchPuzzle, gx: number, gy: number, cell: number, line: number): string {
+/** Rounded outlines around each answer (`cw` = column width when columns are spread wider than rows): all dark outlines first, then their white insides. */
+function answerCapsules(puzzle: WordSearchPuzzle, gx: number, gy: number, cell: number, line: number, cw = cell): string {
   const segs = puzzle.placements.map((p) => {
     const end = p.word.length - 1;
     return [
-      gx + p.col * cell + cell / 2,
+      gx + p.col * cw + cw / 2,
       gy + p.row * cell + cell / 2,
-      gx + (p.col + p.dc * end) * cell + cell / 2,
+      gx + (p.col + p.dc * end) * cw + cw / 2,
       gy + (p.row + p.dr * end) * cell + cell / 2,
     ];
   });
@@ -71,11 +71,11 @@ function answerCapsules(puzzle: WordSearchPuzzle, gx: number, gy: number, cell: 
   return draw("#000", width) + draw("#fff", Math.max(1, width - line * 2));
 }
 
-function gridSvg(font: Font, puzzle: WordSearchPuzzle, gx: number, gy: number, cell: number): string {
+function gridSvg(font: Font, puzzle: WordSearchPuzzle, gx: number, gy: number, cell: number, cw = cell): string {
   const size = cell * 0.62;
   return puzzle.grid
     .map((row, r) =>
-      [...row].map((ch, c) => textSvg(font, ch, gx + c * cell + cell / 2, gy + r * cell + cell * 0.72, size, { anchor: "middle" })).join(""),
+      [...row].map((ch, c) => textSvg(font, ch, gx + c * cw + cw / 2, gy + r * cell + cell * 0.72, size, { anchor: "middle" })).join(""),
     )
     .join("");
 }
@@ -112,20 +112,41 @@ async function puzzleSvg(puzzle: WordSearchPuzzle, box: { x: number; y: number; 
 
   const wide = iw / restH >= 1.25;
   if (wide) {
-    // Word bank column beside the grid.
-    const cell = Math.min(restH / n, (iw * 0.66) / n);
-    const gridW = cell * n;
-    const gx = x0;
+    // Grid and word bank side by side, sized together and centred, so the puzzle fills the board
+    // instead of hugging its left edge. The grid is as tall as the space allows; the word bank's
+    // letters match the grid's, shrinking only if the pair would be wider than the board.
+    let cell = Math.min(restH / n, (iw * 0.72) / n);
+    const widest = (size: number) => Math.max(...puzzle.words.map((w) => textWidth(font, w, size)));
+    const layout = (c: number) => {
+      const gridW = c * n;
+      const lh = gridW / (puzzle.words.length + 1.6);
+      let size = Math.min(lh * 0.62, c * 0.62);
+      const gap = c * 0.8;
+      const bankW = (s: number) => s * 0.9 * 1.5 + Math.max(widest(s), textWidth(font, "FIND THESE:", s * 1.05));
+      while (size > 6 && gridW + gap + bankW(size) > iw) size *= 0.95;
+      return { gridW, lh, size, gap, total: gridW + gap + bankW(size) };
+    };
+    let fit = layout(cell);
+    // Very long words on a narrow board: give up some grid so the list stays readable.
+    while (fit.total > iw && cell > 4) {
+      cell *= 0.95;
+      fit = layout(cell);
+    }
+    const { gridW, lh, size, gap, total } = fit;
+    // A wide, short board leaves room at the sides: spread the columns (up to 1.4x the row
+    // height) and the gap so the puzzle spans the board, keeping the letters the same size.
+    const spare = Math.max(0, iw - total);
+    const cw = Math.min(cell * 1.4, cell + (spare * 0.85) / (n + 1.5));
+    const gridWide = cw * n;
+    const gapWide = gap + (cw - cell) * 1.5;
+    const used = total + (gridWide - gridW) + (gapWide - gap);
+    const gx = x0 + Math.max(0, (iw - used) / 2);
     const gy = top + (restH - gridW) / 2;
-    if (answers) out.push(answerCapsules(puzzle, gx, gy, cell, Math.max(1.5, cell * 0.06)));
-    out.push(gridSvg(font, puzzle, gx, gy, cell));
-    const bx = gx + gridW + pad;
-    const bw = x0 + iw - bx;
-    const lh = Math.min(gridW / (puzzle.words.length + 1.2), cell * 1.1);
-    let size = Math.min(lh * 0.55, bw / (longest * 0.62 + 2));
-    size = Math.max(size, 6);
+    if (answers) out.push(answerCapsules(puzzle, gx, gy, cell, Math.max(1.5, cell * 0.06), cw));
+    out.push(gridSvg(font, puzzle, gx, gy, cell, cw));
+    const bx = gx + gridWide + gapWide;
     const tick = size * 0.9;
-    const headSize = Math.min(size * 1.1, bw / 8);
+    const headSize = size * 1.05;
     out.push(textSvg(font, "FIND THESE:", bx, gy + headSize, headSize));
     puzzle.words.forEach((word, i) => {
       const base = gy + headSize * 1.6 + lh * (i + 0.8);
