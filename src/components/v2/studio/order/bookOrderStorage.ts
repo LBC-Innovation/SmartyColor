@@ -103,3 +103,28 @@ export function cartPages(pages: BookWizardPage[]): BookCartPageEntry[] {
         : [],
   );
 }
+
+/** Albums started from the "Print locally" card on /studio/new: their book order opens on Walgreens. */
+const LOCAL_PRINT_ALBUMS_KEY = "cm_local_print_albums";
+
+export function markLocalPrintAlbum(albumId: string) {
+  try {
+    const raw = localStorage.getItem(LOCAL_PRINT_ALBUMS_KEY);
+    const ids = raw ? (JSON.parse(raw) as unknown) : [];
+    const list = Array.isArray(ids) ? ids.filter((v): v is string => typeof v === "string" && v !== albumId) : [];
+    localStorage.setItem(LOCAL_PRINT_ALBUMS_KEY, JSON.stringify([albumId, ...list].slice(0, 20)));
+  } catch {
+    /* ignore */
+  }
+}
+
+export function isLocalPrintAlbum(albumId: string): boolean {
+  if (typeof window === "undefined") return false;
+  try {
+    const raw = localStorage.getItem(LOCAL_PRINT_ALBUMS_KEY);
+    const ids = raw ? (JSON.parse(raw) as unknown) : [];
+    return Array.isArray(ids) && ids.includes(albumId);
+  } catch {
+    return false;
+  }
+}

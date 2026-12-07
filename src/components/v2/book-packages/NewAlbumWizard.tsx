@@ -8,6 +8,9 @@ import { useV2Toast } from "@/components/v2/V2Toast";
 import { useV2Studio } from "@/components/v2/V2StudioProvider";
 import { PackagePay } from "@/components/v2/book-packages/PackagePay";
 import { PackageReturn } from "@/components/v2/book-packages/PackageReturn";
+import { markLocalPrintAlbum } from "@/components/v2/studio/order/bookOrderStorage";
+import { WALGREENS_LOCAL_ENABLED } from "@/lib/auth/features";
+import { walgreensFeeCents } from "@/lib/walgreens/fee";
 import { PackageTiles, type PackagesLoad } from "@/components/v2/book-packages/PackageTiles";
 import { ThemeStep } from "@/components/v2/book-packages/ThemeStep";
 import { BOOK_PACKAGES, DESIGN_THEMES } from "@/content/marketing";
@@ -128,6 +131,7 @@ export function NewAlbumWizard() {
   const redirectedRef = useRef(false);
 
   const pagePriceCents = signedIn ? sheetUsageCostCents(prices, "generation") : null;
+  const localPrintCents = walgreensFeeCents(prices, WALGREENS_LOCAL_ENABLED);
   const editPriceCents = signedIn ? sheetUsageCostCents(prices, "edit", Number.MAX_SAFE_INTEGER) : null;
 
   // The Stripe return's session id and the remembered book are read once, then the session id is
@@ -183,10 +187,10 @@ export function NewAlbumWizard() {
     track("package_viewed", { count: packages.length, signed_in: signedIn, intent: readTrackIntent() });
   }, [onStepOne, load.status, packages.length, signedIn]);
 
-  const justPages = useCallback(async () => {
+  const justPages = useCallback(async (localPrint = false) => {
     if (creatingPages) return;
     setCreatingPages(true);
-    track("album_started", { mode: "pages" });
+    track("album_started", { mode: localPrint ? "local_print" : "pages" });
     clearChoice();
     if (signedIn) {
       const res = await library.createProject(yearAlbum?.albumName ?? `Album ${studio.projects.length + 1}`);
@@ -196,6 +200,7 @@ export function NewAlbumWizard() {
         return;
       }
       attachYearAlbumIntent(res.data.id);
+      if (localPrint) markLocalPrintAlbum(res.data.id);
       // Same path as a package: choose a theme first, then the album opens for its photos.
       router.replace(`/studio/new?step=theme&flow=pages&album=${encodeURIComponent(res.data.id)}`);
       return;
@@ -207,11 +212,13 @@ export function NewAlbumWizard() {
 
   // With nothing to sell (switch off, no priced package) "New album" behaves as it always did.
   useEffect(() => {
-    if (!onStepOne || load.status !== "ready" || packages.length > 0 || authLoading) return;
+    if (!onStepOne || load.status !== "ready" || packages.length > 0 || localPrintCents != null || authLoading) return;
+    // Wait for the prices before deciding there is nothing to choose: they say whether "Print locally" shows.
+    if (WALGREENS_LOCAL_ENABLED && prices == null) return;
     if (redirectedRef.current) return;
     redirectedRef.current = true;
     void justPages();
-  }, [onStepOne, load.status, packages.length, authLoading, justPages]);
+  }, [onStepOne, load.status, packages.length, localPrintCents, prices, authLoading, justPages]);
 
   // Step 1 with no book in the address: pick up a choice this browser remembers (a confirmation
   // email opened in another tab, a closed page). Never nags; only restores, and only once, when
@@ -431,6 +438,8 @@ export function NewAlbumWizard() {
         creatingPages={creatingPages}
         onChoose={onChoose}
         onJustPages={() => void justPages()}
+        localPrintPriceCents={localPrintCents}
+        onLocalPrint={() => void justPages(true)}
         onRetry={reload}
         onBack={firstAlbum ? undefined : goBack}
         yearAlbum={yearAlbum}

@@ -16,7 +16,7 @@ import type {
 } from "@/lib/orders/types";
 import { isShippingAddressComplete, normalizeShippingAddress } from "@/lib/orders/shippingAddress";
 import type { DigitalBookPage } from "@/lib/orders/types";
-import { bindingIdForProduct, type BookBindingId } from "@/lib/print/bookBindings";
+import { bindingIdForProduct, isLocalPrintProduct, type BookBindingId } from "@/lib/print/bookBindings";
 import { hasBlankBacks, hasLinedBacks, orderPagesLabel } from "@/lib/orders/blankBacks";
 import { normalizeCoverDesign, type BookCoverDesign } from "@/lib/print/bookCover";
 import type { SignedUpload } from "@/lib/library/types";
@@ -34,6 +34,7 @@ import { purchaseCodeBookCoverage } from "@/server/purchaseCodesService";
 import { restoreCartFromOrder } from "@/server/cartsService";
 import { WALGREENS_PRICE_SKU } from "@/lib/walgreens/fee";
 import { pickupStoreFromInput } from "@/lib/walgreens/types";
+import { walgreensHandoffUrl } from "@/server/walgreens/storeLocator";
 import type { AdminUserOrderSummary } from "@/lib/orders/adminTypes";
 import {
   cancelLuluPrintJob,
@@ -70,6 +71,8 @@ const PRINT_FILE_URL_TTL_SECONDS = 7 * 24 * 60 * 60;
 
 type OrderRow = {
   id: string;
+  /** Read only by the order detail; null on every order but print-locally ones. */
+  pickup_store?: unknown;
   /** Null once the account that placed it is deleted. */
   user_id: string | null;
   product_id: string;
@@ -234,6 +237,9 @@ function mapDetail(row: OrderRow, events: EventRow[]): BookOrderDetail {
       row.estimated_delivery_max,
       row.status,
     ),
+    localPrint: isLocalPrintProduct(row.product_id)
+      ? { store: pickupStoreFromInput(row.pickup_store), handoffUrl: walgreensHandoffUrl() }
+      : null,
   };
 }
 
@@ -1314,7 +1320,7 @@ export async function getOrderForUser(
       estimated_delivery_min, estimated_delivery_max, estimated_dispatch_min,
       estimated_dispatch_max, contact_email, shipping_address, billing_address, is_gift, gift_note, cover_pdf_path, paid_at,
       submitted_to_lulu_at, shipped_at, delivered_at, created_at, updated_at,
-      lulu_production_due_at, refunded_cents, canceled_at, cancel_reason, project_id,
+      lulu_production_due_at, refunded_cents, canceled_at, cancel_reason, project_id, pickup_store,
       print_products ( name )
     `,
     )

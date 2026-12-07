@@ -1,3 +1,4 @@
+import type { WalgreensStore } from "@/lib/walgreens/types";
 export const BOOK_ORDER_STATUSES = [
   "draft",
   "quoted",
@@ -162,4 +163,6 @@ export type BookOrderDetail = BookOrderSummary & {
   timeline: FulfillmentStep[];
   events: BookOrderEvent[];
   deliveryExpectation: string | null;
+  /** Print-locally (Walgreens) orders: the store the customer picked and the link to Walgreens. */
+  localPrint: { store: WalgreensStore | null; handoffUrl: string } | null;
 };

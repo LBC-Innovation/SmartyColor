@@ -28,7 +28,7 @@ export type TrackEventParams = {
   // album name or a file name.
   package_viewed: { count: number; signed_in: boolean; intent: TrackIntent };
   package_selected: { format: TrackFormat; value: number; currency: string; from: "landing" | "wizard" };
-  album_started: { mode: "pages" | "package" };
+  album_started: { mode: "pages" | "package" | "local_print" };
   package_pay_started: { format: TrackFormat; value: number; currency: string; method: "card" | "credit" | "credit_and_card" };
   package_purchased: { format: TrackFormat; value: number; currency: string; method: "card" | "credit" | "credit_and_card"; package_id: string };
   /** A book package was canceled and its unused value returned to the wallet. `value` is the refund. */
@@ -48,7 +48,7 @@ export type TrackEventParams = {
   seek_answers_viewed: { medium: "qr" | "other" };
   // Same Day Print with Walgreens. Never a zip code, address or store name: counts and positions only.
   /** The Walgreens card was shown in the format picker (once per book panel). */
-  walgreens_option_viewed: { where: "format_picker" };
+  walgreens_option_viewed: { where: "format_picker" | "new_album" };
   /** A store search finished. `sample` is 1 when no API key is set and fake stores came back. */
   walgreens_store_search: { radius_miles: number; result_count: number; sample: 0 | 1; ok: 0 | 1 };
   /** A store was picked; `position` is its place in the list (1 = nearest). */

@@ -1,5 +1,6 @@
 "use client";
 
+import { isLocalPrintProduct } from "@/lib/print/bookBindings";
 import { orderPagesLabel } from "@/lib/orders/blankBacks";
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
@@ -192,7 +193,11 @@ export function V2MyOrdersStudio({ albumId = null }: { albumId?: string | null }
                           {orderTitle(order)}
                         </p>
                         <p className="mt-0.5 text-xs text-v2-muted">
-                          {order.fulfillment === "digital" ? "Print at home · " : ""}
+                          {order.fulfillment === "digital"
+                            ? isLocalPrintProduct(order.productId)
+                              ? "Print locally · "
+                              : "Print at home · "
+                            : ""}
                           {orderPagesLabel(order.pageCount, order.blankBacks, { lined: order.linedBacks })} · {formatMoney(order.totalCents)} ·{" "}
                           {new Date(order.createdAt).toLocaleDateString(undefined, {
                             month: "short",

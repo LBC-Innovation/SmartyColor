@@ -72,6 +72,11 @@ export function isPrintBindingId(value: unknown): value is BookBindingId {
   return typeof value === "string" && (PRINT_BINDING_IDS as string[]).includes(value);
 }
 
+/** A Walgreens print-locally book file (the customer prints it at a Walgreens store). */
+export function isLocalPrintProduct(productId: string): boolean {
+  return productId === "coloring-book-walgreens-pdf";
+}
+
 export function bindingIdForProduct(productId: string): BookBindingId | null {
   return PRINT_BINDING_IDS.find((id) => BOOK_BINDINGS[id].productId === productId) ?? null;
 }

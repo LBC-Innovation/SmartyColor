@@ -2136,6 +2136,17 @@ export const DESIGN_THEMES = {
  * promised pickup time. Walgreens' form options are from photo.walgreens.com, December 2026.
  */
 export const WALGREENS_COPY = {
+  /** The card on /studio/new ("Start with the book"). */
+  newAlbumTitle: "Print locally at Walgreens",
+  newAlbumPriceUnit: " book file",
+  newAlbumLines: [
+    "Make your pages, then get one print-ready file",
+    "Print it and pick it up at a Walgreens near you",
+    "Walgreens charges separately for printing",
+  ],
+  newAlbumNote: "Each new page uses a little of your wallet balance, like Print as you go.",
+  newAlbumNoteGuest: "Create a free account to save your pages and buy the file.",
+  newAlbumButton: "Print locally",
   twoPayments: "You pay us for the print-ready book file. Walgreens charges you separately for printing when you check out on their site.",
   storeHeading: "Find a Walgreens near you",
   storeIntro: "Enter your zip code to see nearby stores with a photo department.",
