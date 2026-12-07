@@ -6,7 +6,6 @@ import type { BookCartPageEntry } from "@/lib/orders/cartTypes";
 import { EMPTY_SHIPPING_ADDRESS } from "@/lib/orders/shippingAddress";
 import type { ShippingAddress } from "@/lib/orders/types";
 import { isBookFormatId, type BookFormatId } from "@/lib/print/bookBindings";
-import { WALGREENS_LOCAL_ENABLED } from "@/lib/auth/features";
 import { normalizeCoverDesign, type BookCoverDesign } from "@/lib/print/bookCover";
 import type { BookWizardPage } from "@/lib/print/bookWizardTypes";
 
@@ -73,11 +72,11 @@ export function storeCover(design: BookCoverDesign | null) {
   }
 }
 
-export function readStoredFormat(): BookFormatId | null {
+export function readStoredFormat(walgreensOn = false): BookFormatId | null {
   if (typeof window === "undefined") return null;
   try {
     const raw = sessionStorage.getItem(FORMAT_STORAGE_KEY);
-    return isBookFormatId(raw) && (raw !== "walgreens" || WALGREENS_LOCAL_ENABLED) ? raw : null;
+    return isBookFormatId(raw) && (raw !== "walgreens" || walgreensOn) ? raw : null;
   } catch {
     return null;
   }

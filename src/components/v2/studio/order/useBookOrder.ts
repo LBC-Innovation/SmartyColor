@@ -65,7 +65,6 @@ import { unitPriceCents } from "@/lib/credits/pricing";
 import type { AlbumPurchaseCode } from "@/lib/purchaseCodes/types";
 import { usePriceList } from "@/lib/pricing/usePriceList";
 import type { ApiResult } from "@/lib/api/types";
-import { WALGREENS_LOCAL_ENABLED } from "@/lib/auth/features";
 import { walgreensFeeCents } from "@/lib/walgreens/fee";
 import { pickupStoreFromInput, WALGREENS_FALLBACK_URL, type WalgreensStore } from "@/lib/walgreens/types";
 
@@ -187,7 +186,9 @@ export function useBookOrder({
   const prices = usePriceList();
   const digitalCents = useMemo(() => unitPriceCents(prices, "book.digital"), [prices]);
   /** Our fee for the Walgreens file; null hides the option (switch off, unpriced or not billable). */
-  const walgreensCents = useMemo(() => walgreensFeeCents(prices, WALGREENS_LOCAL_ENABLED), [prices]);
+  // Print locally is a per-account switch; guests never see it.
+  const walgreensOn = user?.features?.walgreensLocal === true;
+  const walgreensCents = useMemo(() => walgreensFeeCents(prices, walgreensOn), [prices, walgreensOn]);
   const signedIn = Boolean(user);
 
   // ---- picture fit -----------------------------------------------------------
@@ -676,14 +677,14 @@ export function useBookOrder({
       setAlbumLookup({ projectId, cartId: found?.id ?? null });
       // An album started from the "Print locally" card opens its book on Walgreens, unless it
       // already has a saved book (that restores the customer's own pick).
-      if (!found && !api.isError(result) && WALGREENS_LOCAL_ENABLED && isLocalPrintAlbum(projectId)) {
+      if (!found && !api.isError(result) && walgreensOn && isLocalPrintAlbum(projectId)) {
         setChosenBindingId((current) => current ?? "walgreens");
       }
     });
     return () => {
       cancelled = true;
     };
-  }, [user, projectId, cartParam]);
+  }, [user, projectId, cartParam, walgreensOn]);
   const lookupDone = Boolean(cartParam) || albumLookup?.projectId === projectId;
   const restoreId = cartParam ?? (albumLookup?.projectId === projectId ? albumLookup.cartId : null);
 
@@ -753,7 +754,7 @@ export function useBookOrder({
       cartClosedRef.current = false;
       setCartId(restoreId);
       const format =
-        isBookFormatId(saved.bindingId) && (saved.bindingId !== "walgreens" || WALGREENS_LOCAL_ENABLED) ? saved.bindingId : null;
+        isBookFormatId(saved.bindingId) && (saved.bindingId !== "walgreens" || walgreensOn) ? saved.bindingId : null;
       setPickupStore(saved.pickupStore ? pickupStoreFromInput(saved.pickupStore) : null);
       if (format && saved.bindingTouched) chooseFormat(format);
       if (saved.coverDesign) setCoverDraft(normalizeCoverDesign(saved.coverDesign));

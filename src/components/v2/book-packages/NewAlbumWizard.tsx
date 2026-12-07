@@ -9,7 +9,6 @@ import { useV2Studio } from "@/components/v2/V2StudioProvider";
 import { PackagePay } from "@/components/v2/book-packages/PackagePay";
 import { PackageReturn } from "@/components/v2/book-packages/PackageReturn";
 import { markLocalPrintAlbum } from "@/components/v2/studio/order/bookOrderStorage";
-import { WALGREENS_LOCAL_ENABLED } from "@/lib/auth/features";
 import { walgreensFeeCents } from "@/lib/walgreens/fee";
 import { PackageTiles, type PackagesLoad } from "@/components/v2/book-packages/PackageTiles";
 import { ThemeStep } from "@/components/v2/book-packages/ThemeStep";
@@ -131,7 +130,9 @@ export function NewAlbumWizard() {
   const redirectedRef = useRef(false);
 
   const pagePriceCents = signedIn ? sheetUsageCostCents(prices, "generation") : null;
-  const localPrintCents = walgreensFeeCents(prices, WALGREENS_LOCAL_ENABLED);
+  // Print locally is a per-account switch; guests never see it.
+  const walgreensOn = user?.features?.walgreensLocal === true;
+  const localPrintCents = walgreensFeeCents(prices, walgreensOn);
   const editPriceCents = signedIn ? sheetUsageCostCents(prices, "edit", Number.MAX_SAFE_INTEGER) : null;
 
   // The Stripe return's session id and the remembered book are read once, then the session id is
@@ -214,11 +215,11 @@ export function NewAlbumWizard() {
   useEffect(() => {
     if (!onStepOne || load.status !== "ready" || packages.length > 0 || localPrintCents != null || authLoading) return;
     // Wait for the prices before deciding there is nothing to choose: they say whether "Print locally" shows.
-    if (WALGREENS_LOCAL_ENABLED && prices == null) return;
+    if (walgreensOn && prices == null) return;
     if (redirectedRef.current) return;
     redirectedRef.current = true;
     void justPages();
-  }, [onStepOne, load.status, packages.length, localPrintCents, prices, authLoading, justPages]);
+  }, [onStepOne, load.status, packages.length, localPrintCents, prices, walgreensOn, authLoading, justPages]);
 
   // Step 1 with no book in the address: pick up a choice this browser remembers (a confirmation
   // email opened in another tab, a closed page). Never nags; only restores, and only once, when

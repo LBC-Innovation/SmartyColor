@@ -1,6 +1,5 @@
 import { jsonError, jsonResult } from "@/lib/api/respond";
 import { requireAuthRequest } from "@/lib/auth/routeHelpers";
-import { WALGREENS_LOCAL_ENABLED } from "@/lib/auth/features";
 import { normalizeZip, WALGREENS_RADIUS_MILES, WALGREENS_RADIUS_OPTIONS } from "@/lib/walgreens/types";
 import { searchPhotoStores } from "@/server/walgreens/storeLocator";
 
@@ -9,9 +8,10 @@ import { searchPhotoStores } from "@/server/walgreens/storeLocator";
  * API key's quota is spent on customers building a book, never on strangers.
  */
 export async function POST(request: Request) {
-  if (!WALGREENS_LOCAL_ENABLED) return jsonError("Not found", 404, "NOT_FOUND");
   const auth = await requireAuthRequest(request);
   if ("error" in auth) return auth.error;
+  // Behind a per-account switch (admin → customer → Print locally).
+  if (!auth.user.features.walgreensLocal) return jsonError("Not found", 404, "NOT_FOUND");
 
   const body = (await request.json().catch(() => ({}))) as { zip?: unknown; radiusMiles?: unknown };
   const zip = normalizeZip(body.zip);

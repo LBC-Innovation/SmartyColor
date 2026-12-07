@@ -2131,7 +2131,7 @@ export const DESIGN_THEMES = {
 };
 
 /**
- * Same Day Print with Walgreens (behind NEXT_PUBLIC_WALGREENS_LOCAL). Two payments, always said
+ * Same Day Print with Walgreens (behind the per-account "Print locally" switch). Two payments, always said
  * plainly: ours for the book file, Walgreens' for printing. Never a Walgreens price, never a
  * promised pickup time. Walgreens' form options are from photo.walgreens.com, December 2026.
  */

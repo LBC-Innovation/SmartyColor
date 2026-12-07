@@ -22,13 +22,19 @@ export const PRODUCT_FEATURES = [
     description: "Can add word-search puzzles to album pages (spike)",
     href: null,
   },
+  {
+    key: "walgreensLocal",
+    name: "Print locally (Walgreens)",
+    description: "Can buy a print-ready book file to print and pick up at a Walgreens (spike)",
+    href: null,
+  },
 ] as const;
 
 export type ProductFeature = (typeof PRODUCT_FEATURES)[number]["key"];
 export type FeatureAccess = Record<ProductFeature, boolean>;
 
 /** What an account gets until an admin changes it. Guests get the same. */
-export const DEFAULT_FEATURE_ACCESS: FeatureAccess = { projects: true, storybook: false, wordSearch: false };
+export const DEFAULT_FEATURE_ACCESS: FeatureAccess = { projects: true, storybook: false, wordSearch: false, walgreensLocal: false };
 
 /**
  * Whether story mode is on for everyone, guests included. Marketing (the product card, footer link,
@@ -67,10 +73,3 @@ export function homePathFor(access: FeatureAccess): string {
  * "New album" keeps the old behavior (see src/server/bookPackagesService.ts).
  */
 export const BOOK_PACKAGES_ENABLED = process.env.NEXT_PUBLIC_BOOK_PACKAGES !== "off";
-
-/**
- * Feature switch for "Same Day Print with Walgreens" in the book format picker. Off unless
- * NEXT_PUBLIC_WALGREENS_LOCAL is "on". Even when on, the option hides while its price item
- * (`book.walgreens_local`) is not billable or priced at $0 (see `walgreensFeeCents`).
- */
-export const WALGREENS_LOCAL_ENABLED = process.env.NEXT_PUBLIC_WALGREENS_LOCAL === "on";

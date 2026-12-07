@@ -4,9 +4,9 @@ Spike branch `spike/walgreens-local-print`. Migration 0065 is applied to product
 
 ## Turning it on locally
 
-- `NEXT_PUBLIC_WALGREENS_LOCAL=on` (read at build time, so restart `next dev` after changing it).
+- It's a per-account switch, like Story book and Word Search: Admin → Customers → open the account → turn on **Print locally (Walgreens)**. Reload the studio afterwards so the account picks it up.
 - Without `WALGREENS_API_KEY` and `WALGREENS_AFF_ID` the store search returns "Sample Store 1–3". That is expected.
-- Hide the option without a deploy: set `book.walgreens_local` to not billable (or $0) on /admin/pricing.
+- Hide the option for everyone at once: set `book.walgreens_local` to not billable (or $0) on /admin/pricing.
 
 ## Page limit: 75 sheets, 73 of them yours
 

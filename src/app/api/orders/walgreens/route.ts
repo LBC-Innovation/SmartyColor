@@ -1,7 +1,6 @@
 import { after } from "next/server";
 import { jsonError, jsonResult } from "@/lib/api/respond";
 import { requireAuthRequest } from "@/lib/auth/routeHelpers";
-import { WALGREENS_LOCAL_ENABLED } from "@/lib/auth/features";
 import { INSUFFICIENT_CREDITS_CODE } from "@/lib/credits/pricing";
 import { attributionFromRequest } from "@/lib/marketing/attribution";
 import { createWalgreensBookOrder } from "@/server/digitalBookService";
@@ -14,9 +13,10 @@ import { trackPurchaseServer } from "@/server/marketing/serverTrack";
  * order with the chosen store. Walgreens charges for printing on its own site.
  */
 export async function POST(request: Request) {
-  if (!WALGREENS_LOCAL_ENABLED) return jsonError("Not found", 404, "NOT_FOUND");
   const auth = await requireAuthRequest(request);
   if ("error" in auth) return auth.error;
+  // Behind a per-account switch (admin → customer → Print locally).
+  if (!auth.user.features.walgreensLocal) return jsonError("Not found", 404, "NOT_FOUND");
 
   const body = (await request.json().catch(() => ({}))) as {
     projectTitle?: string;
