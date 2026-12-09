@@ -57,6 +57,8 @@ import { sendEmail } from "@/server/email/resend";
 import { orderConfirmationEmail } from "@/server/email/orderConfirmationEmail";
 import { orderCanceledEmail } from "@/server/email/orderCanceledEmail";
 import { orderReopenedEmail } from "@/server/email/orderReopenedEmail";
+import { orderShippedEmail, SHIPPED_EMAIL_TIME_ZONE } from "@/server/email/orderShippedEmail";
+import { shippedEmailWindow } from "@/lib/orders/shippedEmailWindow";
 import { formatShippingAddress } from "@/lib/orders/shippingAddress";
 import {
   ADMIN_CANCELABLE_STATUSES,
@@ -942,6 +944,118 @@ export async function sendOrderCanceledEmail(orderId: string): Promise<void> {
   } catch (e) {
     console.error(`[orders] cancel email ${orderId} failed: ${e instanceof Error ? e.message : String(e)}`);
   }
+}
+
+const SHIPPED_EMAIL_EVENT = "shipped_email_sent";
+
+/**
+ * Tells the customer their printed book shipped: the date, carrier, tracking and delivery estimate.
+ * Once per order (a `shipped_email_sent` event marks it); only while the order is still `shipped`,
+ * so a book that was already delivered isn't announced as on its way. Never throws.
+ */
+export async function sendOrderShippedEmail(orderId: string): Promise<boolean> {
+  try {
+    const db = getSupabaseAdmin();
+    const { data: sent } = await db
+      .from("book_order_events")
+      .select("id")
+      .eq("order_id", orderId)
+      .eq("kind", SHIPPED_EMAIL_EVENT)
+      .limit(1);
+    if (sent && sent.length > 0) return false;
+
+    const { data: order } = await db.from("book_orders").select("*").eq("id", orderId).maybeSingle();
+    if (!order || order.deleted_at || !order.user_id) return false;
+    if (order.status !== "shipped" || !order.shipped_at) return false;
+    if ((order.fulfillment ?? "print") === "digital") return false;
+    if (isLocalPrintProduct(order.product_id as string)) return false;
+
+    let to = ((order.contact_email as string | null) ?? "").trim();
+    if (!to) {
+      const { data: auth } = await getSupabaseAuth().auth.admin.getUserById(order.user_id as string);
+      to = auth.user?.email?.trim() ?? "";
+    }
+    if (!to) {
+      console.error(`[orders] shipped email ${orderId}: no recipient`);
+      return false;
+    }
+
+    const bindingId = bindingIdForProduct(order.product_id as string);
+    const address = order.shipping_address as ShippingAddress | null;
+    const shipTo = address
+      ? [
+          address.name,
+          [address.street1, address.street2].filter(Boolean).join(", "),
+          [address.city, address.state_code, address.postcode].filter(Boolean).join(" "),
+          address.country_code && address.country_code !== "US" ? address.country_code : "",
+        ].filter(Boolean)
+      : [formatShippingAddress(address) || "On file"];
+    const coverThumb = await emailCoverThumb(order.user_id as string, orderId);
+    const ok = await sendEmail(
+      orderShippedEmail({
+        to,
+        orderId,
+        title: (order.project_title as string | null)?.trim() || "Coloring book",
+        bindingLabel: bindingId ? getBookBinding(bindingId).shortLabel : "Printed book",
+        pageCount: order.page_count as number,
+        blankBacks: order.blank_backs === true,
+        linedBacks: order.lined_backs === true,
+        isGift: order.is_gift === true,
+        recipientName: address?.name ?? null,
+        shipTo,
+        shippedAt: order.shipped_at as string,
+        carrier: order.carrier as string | null,
+        trackingNumber: order.tracking_number as string | null,
+        trackingUrls: (order.tracking_urls as string[] | null) ?? [],
+        shippingLevel: order.shipping_level as string | null,
+        estimatedDeliveryMin: order.estimated_delivery_min as string | null,
+        estimatedDeliveryMax: order.estimated_delivery_max as string | null,
+        orderUrl: `${clientOrigin()}/orders/${orderId}`,
+        coverThumb,
+      }),
+    );
+    if (!ok) return false;
+    await appendOrderEvent(orderId, {
+      kind: SHIPPED_EMAIL_EVENT,
+      title: "Shipping email sent",
+      detail: "We emailed you that your book shipped, with its tracking.",
+      metadata: { to },
+    });
+    return true;
+  } catch (e) {
+    console.error(`[orders] shipped email ${orderId} failed: ${e instanceof Error ? e.message : String(e)}`);
+    return false;
+  }
+}
+
+/**
+ * Daily: emails every order that shipped on an earlier day (US East Coast calendar) in the last few
+ * days and hasn't had its shipping email yet. Orders that shipped today wait for tomorrow's run.
+ */
+export async function sendShippedOrderEmails(
+  now = new Date(),
+): Promise<{ candidates: number; sent: number; skipped: number }> {
+  const { from, to } = shippedEmailWindow(now, SHIPPED_EMAIL_TIME_ZONE);
+  const { data, error } = await getSupabaseAdmin()
+    .from("book_orders")
+    .select("id")
+    .eq("status", "shipped")
+    .gte("shipped_at", from.toISOString())
+    .lt("shipped_at", to.toISOString())
+    .is("deleted_at", null)
+    .not("user_id", "is", null)
+    .order("shipped_at", { ascending: true })
+    .limit(500);
+  if (error) {
+    console.error(`[shipped-emails] list failed: ${error.message}`);
+    return { candidates: 0, sent: 0, skipped: 0 };
+  }
+  let sent = 0;
+  for (const row of data ?? []) {
+    if (await sendOrderShippedEmail(row.id as string)) sent += 1;
+  }
+  const candidates = data?.length ?? 0;
+  return { candidates, sent, skipped: candidates - sent };
 }
 
 /**
