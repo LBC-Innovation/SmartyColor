@@ -32,7 +32,7 @@ function emailDay(value: string): string {
 }
 
 /** "Nov 27 – Dec 2", a single day, or null when neither end is known. */
-function deliveryRange(min: string | null | undefined, max: string | null | undefined): string | null {
+export function deliveryRange(min: string | null | undefined, max: string | null | undefined): string | null {
   const from = min ? emailDay(min) : "";
   const to = max ? emailDay(max) : "";
   if (from && to) return from === to ? from : `${from} – ${to}`;
