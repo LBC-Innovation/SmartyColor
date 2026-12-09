@@ -63,6 +63,14 @@ const EMAIL_LABEL: Record<string, string> = {
   welcome_expiry_today: "Free pages expire today notice",
 };
 
+/** Order emails, kept as events on the order's own timeline. `{name}` is the book's title. */
+const ORDER_EMAIL_LABEL: Record<string, string> = {
+  confirmation_email_sent: "Order confirmation",
+  shipped_email_sent: "Your book shipped notice",
+  cancel_email_sent: "Order canceled notice",
+  reopen_email_sent: "Order reopened for edits notice",
+};
+
 function emailEvent(id: string, at: string, label: string, name?: string | null): HistoryEvent {
   return {
     id,
@@ -77,8 +85,9 @@ function emailEvent(id: string, at: string, label: string, name?: string | null)
 }
 
 /**
- * Emails this account was sent: the welcome email and every reminder or notice the daily
- * lifecycle job sent. A row is only kept when the send went through, so failures don't show.
+ * Emails this account was sent: the welcome email, every reminder or notice the daily lifecycle
+ * job sent, and the order emails (confirmation, shipped, canceled, reopened) recorded on each
+ * order. A row is only kept when the send went through, so failures don't show.
  */
 async function emailEvents(
   userId: string,
@@ -86,11 +95,22 @@ async function emailEvents(
   orderTitles: Map<string, string | null>,
 ): Promise<HistoryEvent[]> {
   const db = getSupabaseAdmin();
-  const [sent, profile] = await Promise.all([
+  const orderIds = [...orderTitles.keys()];
+  const [sent, profile, orderSent] = await Promise.all([
     db.from("lifecycle_emails").select("kind, ref_id, sent_at").eq("user_id", userId).order("sent_at", { ascending: false }).limit(500),
     db.from("profiles").select("welcome_email_sent_at").eq("id", userId).maybeSingle(),
+    orderIds.length
+      ? db
+          .from("book_order_events")
+          .select("id, order_id, kind, occurred_at")
+          .in("order_id", orderIds)
+          .in("kind", Object.keys(ORDER_EMAIL_LABEL))
+          .order("occurred_at", { ascending: false })
+          .limit(500)
+      : Promise.resolve({ data: [], error: null }),
   ]);
   if (sent.error) log("warn", "Email history unavailable", { userId, error: sent.error.message });
+  if (orderSent.error) log("warn", "Order email history unavailable", { userId, error: orderSent.error.message });
 
   const rows = sent.data ?? [];
   const codeIds = rows.filter((r) => r.kind === "prepaid_book" || r.kind === "prepaid_book_again").map((r) => r.ref_id as string);
@@ -121,6 +141,12 @@ async function emailEvents(
             ? albumNames.get(ref)
             : null;
     events.push(emailEvent(`email-${kind}-${ref}`, r.sent_at as string, EMAIL_LABEL[kind] ?? kind.replace(/_/g, " "), name));
+  }
+  for (const r of orderSent.data ?? []) {
+    const kind = r.kind as string;
+    events.push(
+      emailEvent(`email-${kind}-${r.id as string}`, r.occurred_at as string, ORDER_EMAIL_LABEL[kind] ?? kind.replace(/_/g, " "), orderTitles.get(r.order_id as string)),
+    );
   }
   return events;
 }
