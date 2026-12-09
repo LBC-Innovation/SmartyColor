@@ -15,6 +15,7 @@ import { applyQuickFix, quickFixTitle, type QuickFixKind } from "@/lib/photo/she
 import { PHOTO_MAX_CORRECTION_CHARS, type ReframeTarget } from "@/lib/session/photoTypes";
 import type { GeneratedSheet, SheetVersion } from "@/lib/session/types";
 import { trackPageGenerated } from "@/lib/track";
+import { funnel } from "@/lib/funnel/funnel";
 import { entryFromLibraryPhoto, uploadRevisionToLibrary } from "@/lib/v2/cloudLibrary";
 import { activePageVersion, pagePrintPrefs, pageSourceVersion } from "@/components/v2/studio/order/galleryBookPages";
 import {
@@ -101,6 +102,7 @@ export function useSheetGeneration({
       return { kind: "credit" };
     }
     setGenerating(photoId, true);
+    funnel("generation_started");
 
     try {
       const response = await authedFetch(
@@ -188,6 +190,7 @@ export function useSheetGeneration({
       return { kind: "success" };
     } catch (err) {
       setGenerating(photoId, false);
+      funnel("generation_failed");
       return { kind: "failed", message: friendlyRequestError(err, "Something went wrong.") };
     } finally {
       locks.release(photoId);

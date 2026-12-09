@@ -24,24 +24,26 @@ import {
   TabPanel,
   Tabs,
 } from "@/components/v2/admin/ui";
+import { FunnelView } from "@/components/v2/admin/guests/FunnelView";
 import { VisitorsView } from "@/components/v2/admin/guests/VisitorsView";
 import { useUrlParam } from "@/components/v2/admin/useUrlParam";
 import { countryName, flag, ipLabel, MapPoint, Place, placeLabel, When } from "@/components/v2/admin/location";
 
 // --- Page ---------------------------------------------------------------------------------------
 
-type View = "visitors" | "cost";
+type View = "visitors" | "funnel" | "cost";
 
-/** Guests: who visits (site visits, guests and accounts) and what guests' AI use costs. */
+/** Guests: who visits (site visits, guests and accounts), how far guests get, and what guests' AI use costs. */
 export function GuestsStudio() {
   const [viewParam, setViewParam] = useUrlParam("view");
-  const view: View = viewParam === "cost" ? "cost" : "visitors";
+  const view: View = viewParam === "cost" || viewParam === "funnel" ? viewParam : "visitors";
   const tabs = (
     <Tabs
       idPrefix="guests"
       ariaLabel="Guest reports"
       tabs={[
         { id: "visitors", label: "Visitors" },
+        { id: "funnel", label: "Funnel" },
         { id: "cost", label: "AI cost" },
       ]}
       value={view}
@@ -50,7 +52,13 @@ export function GuestsStudio() {
   );
   return (
     <TabPanel idPrefix="guests" id={view}>
-      {view === "visitors" ? <VisitorsView tabs={tabs} /> : <GuestCostsView tabs={tabs} />}
+      {view === "visitors" ? (
+        <VisitorsView tabs={tabs} />
+      ) : view === "funnel" ? (
+        <FunnelView tabs={tabs} />
+      ) : (
+        <GuestCostsView tabs={tabs} />
+      )}
     </TabPanel>
   );
 }

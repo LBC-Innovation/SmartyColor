@@ -26,7 +26,8 @@ import type {
 import type { BookCart, BookCartInput, BookCartSummary } from "@/lib/orders/cartTypes";
 import type { AdminPricingData, PriceItem, PriceSku, PrintCostSample } from "@/lib/pricing/types";
 import type { FinanceCost, FinanceCostInput, FinanceReport, FinanceSettings } from "@/lib/finance/types";
-import type { GuestCall, GuestCostsReport, VisitorsReport } from "@/lib/guests/types";
+import type { FunnelReport, GuestCall, GuestCostsReport, VisitorsReport } from "@/lib/guests/types";
+import type { FunnelEventInput } from "@/lib/funnel/steps";
 import type { MetaReport } from "@/lib/marketing/metaTypes";
 import type { FilesReport } from "@/lib/files/types";
 import type { AcquisitionReport, AttributionModel, MarketingLink, MarketingLinkInput, SpendEntry } from "@/lib/marketing/acquisitionTypes";
@@ -783,6 +784,15 @@ export function recordSiteVisit(input: { path: string; search: string; referrer:
   return request<{ recorded: boolean }>("/visits", { method: "POST", body: JSON.stringify(input), keepalive: true });
 }
 
+/** Sends guest funnel steps (see src/lib/funnel). `keepalive` lets a batch finish as the page closes. */
+export function recordFunnelEvents(input: {
+  visitorId: string;
+  sessionId: string;
+  events: FunnelEventInput[];
+}): Promise<ApiResult<{ recorded: number }>> {
+  return request<{ recorded: number }>("/funnel", { method: "POST", body: JSON.stringify(input), keepalive: true });
+}
+
 export function adminUserAlbums(userId: string): Promise<ApiResult<AdminUserAlbums>> {
   return request<AdminUserAlbums>(`/admin/users/${userId}/albums`);
 }
@@ -825,6 +835,10 @@ export function adminMetaReport(days: "7" | "30" | "90" | "365" | "all"): Promis
 /** Site visits of the last 30 days, by address (guests and accounts). */
 export function adminSiteVisitors(): Promise<ApiResult<VisitorsReport>> {
   return request<VisitorsReport>("/admin/guests?view=visitors");
+}
+
+export function adminGuestFunnel(): Promise<ApiResult<FunnelReport>> {
+  return request<FunnelReport>("/admin/guests?view=funnel");
 }
 
 export function adminFilesReport(options: { days: number | "all"; thumbnails: boolean; hideStaff?: boolean }): Promise<ApiResult<FilesReport>> {

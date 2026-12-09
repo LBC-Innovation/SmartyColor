@@ -3,6 +3,7 @@
 import { useEffect } from "react";
 import { useAuth } from "@/context/AuthContext";
 import { recordSiteVisit } from "@/lib/api/client";
+import { setFunnelSignedIn } from "@/lib/funnel/funnel";
 
 const KEY = "cm_visit";
 
@@ -41,6 +42,11 @@ export function VisitTracker() {
   useEffect(() => {
     if (!loading) sendVisitOnce(who);
   }, [loading, who]);
+
+  // The guest funnel holds its steps until it knows whether this is a guest.
+  useEffect(() => {
+    if (!loading) setFunnelSignedIn(Boolean(user));
+  }, [loading, user]);
 
   return null;
 }

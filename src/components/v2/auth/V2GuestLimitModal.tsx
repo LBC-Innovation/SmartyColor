@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useEffect } from "react";
 import { Gift, Sparkles } from "lucide-react";
 import { V2Modal } from "@/components/v2/ui/V2Modal";
 import { ACCOUNT_CREDIT_LINE, GUEST_GATES, GUEST_LIMIT } from "@/content/marketing";
@@ -8,6 +9,7 @@ import { withNextParam } from "@/lib/auth/nextPath";
 import type { GuestLimitScope } from "@/lib/guestLimit";
 import { fillCopy, formatFreeSheets, hasPackages, readTrackIntent } from "@/lib/marketing/copy";
 import { trackCta } from "@/lib/track";
+import { funnel } from "@/lib/funnel/funnel";
 import { requestMigrationAfterSignup } from "@/lib/marketing/savePrompt";
 import { useMarketingNumbers } from "@/lib/marketing/useMarketingNumbers";
 import { STUDIO_PATH } from "@/lib/v2/guestSession";
@@ -22,6 +24,8 @@ export function V2GuestLimitModal({
   kind: "page" | "edit";
   onClose: () => void;
 }) {
+  // Guest funnel: the limit was hit (kind says page or edit, scope which limit).
+  useEffect(() => funnel("guest_limit_shown", { kind, scope }), [kind, scope]);
   const busy = scope === "global";
   const numbers = useMarketingNumbers();
   const freeSheets = numbers?.welcomeFreeSheets ?? null;

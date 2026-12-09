@@ -28,6 +28,8 @@ import {
 } from "@/content/marketing";
 import { TESTIMONIALS } from "@/content/testimonials";
 import { markGuestTryFree, STUDIO_PATH } from "@/lib/v2/guestSession";
+import { useLandingEngagement } from "@/lib/funnel/useLandingEngagement";
+import { GuestExitQuestion } from "@/components/v2/marketing/GuestExitQuestion";
 import { fillCopy, rememberIntent, type MarketingPackage, type NumbersInput } from "@/lib/marketing/copy";
 import { isBookFirst, landingFaq, landingValues } from "@/lib/marketing/landingValues";
 import { writePackageChoice } from "@/lib/bookPackages/choice";
@@ -160,6 +162,7 @@ export function V2LandingPage({ intent, numbers, holiday, christmasBanner }: Pro
   // an IntersectionObserver with the default root still sees a target clipped by a scrolling parent.
   const heroCtaRef = useRef<HTMLDivElement>(null);
   const scrollBoxRef = useRef<HTMLDivElement>(null);
+  const landingDepth = useLandingEngagement(scrollBoxRef);
   const [heroCtaVisible, setHeroCtaVisible] = useState(true);
   useEffect(() => {
     const el = heroCtaRef.current;
@@ -604,6 +607,8 @@ export function V2LandingPage({ intent, numbers, holiday, christmasBanner }: Pro
           </button>
         )}
       </div>
+      {/* A one-tap "what's holding you back?" for guests still reading after half a minute. */}
+      <GuestExitQuestion where="landing" active={!sections.partnerContact} ready={landingDepth >= 50} />
     </div>
   );
 }
