@@ -106,3 +106,34 @@ export type UserLocation = {
     device: VisitDevice | null;
   };
 };
+
+/** One guest-funnel visitor (a browser) in the report period: how it arrived and how far it got. */
+export type FunnelVisitor = {
+  visitorId: string;
+  firstAt: string;
+  lastAt: string;
+  sessions: number;
+  ip: string | null;
+  device: VisitDevice | null;
+  channel: string | null;
+  source: string | null;
+  campaign: string | null;
+  landingPath: string | null;
+  /** Every step it reached at least once (see FUNNEL_STEPS). */
+  steps: string[];
+  /** Deepest scroll on its landing page, in percent; null when it never scrolled a quarter. */
+  maxDepth: number | null;
+  /** Longest time on its landing page in one go, in seconds. */
+  landingSeconds: number | null;
+  exitWhere: string | null;
+  exitAnswer: string | null;
+  /** The account it signed up as, when it did. */
+  accountId: string | null;
+};
+
+export type FunnelReport = {
+  /** False until migration 0066 is applied. */
+  tracking: boolean;
+  /** The last 30 days, newest first. */
+  visitors: FunnelVisitor[];
+};

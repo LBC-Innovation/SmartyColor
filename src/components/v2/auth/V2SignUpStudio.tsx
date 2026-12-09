@@ -19,6 +19,7 @@ import { V2OAuthButtons } from "@/components/v2/auth/V2OAuthButtons";
 import { firstAlbumDestination } from "@/lib/v2/firstAlbum";
 import { fillCopy, formatFreeSheets } from "@/lib/marketing/copy";
 import { track } from "@/lib/track";
+import { funnelOnce } from "@/lib/funnel/funnel";
 
 export function V2SignUpStudio({
   welcomeFreeSheets,
@@ -42,6 +43,8 @@ export function V2SignUpStudio({
   const [newAccountDestination, setNewAccountDestination] = useState<string | null>(null);
   const creditLine =
     welcomeFreeSheets != null ? fillCopy(ACCOUNT_CREDIT_LINE, { freeSheets: formatFreeSheets(welcomeFreeSheets) }) : null;
+
+  useEffect(() => funnelOnce("signup_viewed"), []);
 
   // Arriving from a share email: say which album this is for and start on the right address.
   useEffect(() => {

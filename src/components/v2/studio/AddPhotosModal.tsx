@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useRef, useState, type DragEvent, type KeyboardEvent } from "react";
+import { useEffect, useId, useRef, useState, type DragEvent, type KeyboardEvent } from "react";
 import { ImagePlus, Info, Plus, Upload, X } from "lucide-react";
 import { V2Modal } from "@/components/v2/ui/V2Modal";
 import { PhotoThumb } from "@/components/v2/studio/PhotoThumb";
@@ -11,6 +11,7 @@ import { STUDIO_EMPTY } from "@/content/marketing";
 import { cn } from "@/lib/cn";
 import { formatCredits } from "@/lib/credits/money";
 import { fillCopy } from "@/lib/marketing/copy";
+import { funnel } from "@/lib/funnel/funnel";
 import { isAllowedPhotoFile } from "@/lib/photo/heicFile";
 import { formatPhotoSizeLimit, PHOTO_UPLOAD_MAX_BYTES } from "@/lib/photo/payloadBudget";
 
@@ -72,11 +73,20 @@ export function AddPhotosModal({
   const [splitting, setSplitting] = useState(false);
   const dragDepth = useRef(0);
 
+  // Guest funnel: the add-photos screen opened (with any dropped photos already staged).
+  useEffect(() => {
+    funnel("add_photos_opened");
+    if (initial.ok.length > 0) funnel("photos_staged", { count: initial.ok.length });
+  }, [initial]);
+
   function stage(list: FileList | File[]) {
     const picked = Array.from(list);
     const { ok, problems: bad } = screen(picked, files);
     setProblems(bad);
-    if (ok.length > 0) setFiles((prev) => [...prev, ...ok]);
+    if (ok.length > 0) {
+      setFiles((prev) => [...prev, ...ok]);
+      funnel("photos_staged", { count: ok.length });
+    }
   }
   function remove(file: File) {
     setFiles((prev) => prev.filter((f) => f !== file));

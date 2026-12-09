@@ -112,6 +112,17 @@ export default function TermsPage() {
             with your account.
           </p>
           <p>
+            <strong>Steps you take before you have an account.</strong> While you use the site without an
+            account, we record which steps you take and when: the page you landed on, how far down it you
+            scrolled and how long it stayed open, which of our buttons you tapped, whether you opened the
+            studio, picked photos (only how many, never the photos or their names) or made a page, and your
+            answer if you tap one of the options in our short “what’s holding you back?” question. These steps
+            carry a random id kept in your browser, your IP address and the same rough source as your visits.
+            If you then create an account, your earlier steps are linked to it. We use this to see where the site
+            is confusing and fix it. Only our own staff can see it, and we don’t share or sell it. Steps are
+            deleted automatically after 12 months.
+          </p>
+          <p>
             <strong>What running your account costs.</strong> We add up what your account costs us to run,
             such as AI processing for your pages and storage for your photos, to plan our prices and spending.
             This uses only information we already keep about your account.
@@ -214,6 +225,9 @@ export default function TermsPage() {
               ["cm_pages_made", "Local storage", "How many coloring pages you’ve made on this device, so we know which is your first."],
               ["cm_save_prompt", "Local storage", "Remembers that you answered “Not now” to saving your pages."],
               ["cm_purchase_tracked:…", "Local storage", "Makes sure each order is reported to our analytics only once."],
+              ["cm_fvid", "Local storage", "A random id that ties together the steps you take before you have an account."],
+              ["cm_fsid, cm_fonce", "Session storage", "A random id for this tab, and which one-time steps it already recorded. Cleared when the tab closes."],
+              ["cm_exit_q", "Local storage", "Remembers that we already asked “what’s holding you back?”, so we never ask twice."],
               ["Studio library", "IndexedDB", "Guests: your photos and coloring pages. Signed in: a local copy of your images so they load without re-downloading."],
             ]}
           />

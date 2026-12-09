@@ -7,6 +7,7 @@ import { BookOpen, Check, Download, FolderInput, Loader2, Minus, Pencil, Shoppin
 import { V2StudioFrame } from "@/components/v2/V2Chrome";
 import { cn } from "@/lib/cn";
 import { V2GuestLimitModal } from "@/components/v2/auth/V2GuestLimitModal";
+import { GuestExitQuestion } from "@/components/v2/marketing/GuestExitQuestion";
 import { V2LibraryMigrationBanner } from "@/components/v2/V2LibraryMigrationBanner";
 import { PagePrintShareModal } from "@/components/v2/studio/PagePrintShareModal";
 import { V2SheetEditChat } from "@/components/v2/V2SheetEditChat";
@@ -81,6 +82,7 @@ import { packageEditNotice } from "@/lib/bookPackages/notices";
 import { BOOK_PACKAGES } from "@/content/marketing";
 import { useAlbumPurchaseCode } from "@/components/v2/redeem/useAlbumPurchaseCode";
 import { photoOrientation, type V2PhotoEntry } from "@/lib/v2/studioTypes";
+import { funnel, funnelOnce } from "@/lib/funnel/funnel";
 
 const INTENT_NAMED_KEY = "cm_intent_named";
 /** "Make pages as I add", remembered per device: "on", "off", or unset (not chosen yet). */
@@ -284,6 +286,8 @@ export function ColorfulMemoriesApp() {
         }
       : null,
   });
+  // Guest funnel: the studio opened (dropped for accounts once the session check answers).
+  useEffect(() => funnelOnce("studio_opened"), []);
   const [guestLimit, setGuestLimit] = useState<{ scope: GuestLimitScope; kind: "page" | "edit" } | null>(null);
   const guestLimitShownRef = useRef(false);
   const showGuestLimit = useCallback((scope: GuestLimitScope, kind: "page" | "edit") => {
@@ -491,6 +495,7 @@ export function ColorfulMemoriesApp() {
     const { autoOn, autoPref } = optionsRef.current;
     const ids = added.map((p) => p.id);
     if (!signedIn) {
+      funnel("photos_added", { count: ids.length });
       // Guests: the first few of each batch are drawn by themselves; each photo at most once.
       startBatch(ids, autoOn);
       return;
@@ -1823,6 +1828,11 @@ export function ColorfulMemoriesApp() {
       {guestLimit ? (
         <V2GuestLimitModal scope={guestLimit.scope} kind={guestLimit.kind} onClose={() => setGuestLimit(null)} />
       ) : null}
+      {/* Guests who open the studio and don't add a photo get one quick "what's stopping you?". */}
+      <GuestExitQuestion
+        where="studio"
+        active={!signedIn && photos.length === 0 && pendingUploads.length === 0 && !addPhotos && !guestLimit}
+      />
       {deletion.modal}
       <KeepAlbumPrompt albumId={untouchedAlbumId} onDiscard={deleteProject} />
       {bulk === "move" && selectedPhotos.length > 0 ? (

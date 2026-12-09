@@ -1,6 +1,7 @@
 import type { CtaLocation, CtaTarget } from "@/content/marketing";
 import { readCookieFromHeader } from "@/lib/marketing/attribution";
 import { intentFromAttributionCookie, readTrackIntent } from "@/lib/marketing/copy";
+import { funnel } from "@/lib/funnel/funnel";
 import {
   AD_OPT_OUT_COOKIE,
   VENDOR_EVENT_NAMES,
@@ -263,7 +264,22 @@ export function trackPageView(): void {
   if (TRACKING_IDS.pinterest) window.pintrk?.("track", "pagevisit");
 }
 
+/**
+ * The vendor events that are also guest funnel steps. The funnel is our own first-party record
+ * (no ad platform sees it), so it is kept even when ad tracking is off.
+ */
+function mirrorToFunnel(event: TrackEvent, params: Record<string, unknown>): void {
+  if (event === "cta_click") {
+    funnel("cta_tapped", { location: String(params.location ?? ""), target: String(params.target ?? "") });
+  } else if (event === "page_generated") {
+    funnel("generation_done");
+  } else if (event === "sign_up") {
+    funnel("signed_up", { method: String(params.method ?? "").toLowerCase() });
+  }
+}
+
 export function track<E extends TrackEvent>(event: E, params: TrackEventParams[E]): void {
+  mirrorToFunnel(event, params as Record<string, unknown>);
   if (blocked()) return;
   if (event !== "sign_up" && isPageViewOnlyPath(window.location.pathname)) return;
   const names = VENDOR_EVENT_NAMES[event];
