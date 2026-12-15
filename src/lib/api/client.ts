@@ -676,8 +676,25 @@ export async function downloadOrderPdf(
   /** Printed orders: which print-ready file to fetch. */
   file?: "interior" | "cover",
 ): Promise<ApiResult<true>> {
+  return savePdf(`/api/orders/${orderId}/pdf${file ? `?file=${file}` : ""}`, fileName);
+}
+
+/**
+ * Admin (support): save a customer's order file: `interior` / `cover` are the print-ready PDFs
+ * sent to the printer; with no `file`, the digital (or Walgreens) book PDF.
+ */
+export function adminDownloadOrderPdf(
+  userId: string,
+  orderId: string,
+  fileName: string,
+  file?: "interior" | "cover",
+): Promise<ApiResult<true>> {
+  return savePdf(`/api/admin/users/${userId}/purchases/${orderId}/pdf${file ? `?file=${file}` : ""}`, fileName);
+}
+
+async function savePdf(url: string, fileName: string): Promise<ApiResult<true>> {
   try {
-    const res = await authedFetch(`/api/orders/${orderId}/pdf${file ? `?file=${file}` : ""}`);
+    const res = await authedFetch(url);
     if (!res.ok) {
       let message = "Could not download the PDF.";
       try {

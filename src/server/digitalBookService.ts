@@ -554,23 +554,28 @@ export async function createWalgreensBookOrder(input: {
   };
 }
 
-/** PDF bytes for one of the user's paid digital orders, for any number of downloads. */
+/**
+ * PDF bytes for one of the user's paid digital orders, for any number of downloads. `admin`
+ * (support) also reaches an order the customer hid or that was later refunded, as long as it
+ * was paid for once.
+ */
 export async function getDigitalOrderPdf(
   userId: string,
   orderId: string,
+  opts: { admin?: boolean } = {},
 ): Promise<ApiResult<{ bytes: Uint8Array; title: string }>> {
-  const { data, error } = await getSupabaseAdmin()
+  let query = getSupabaseAdmin()
     .from("book_orders")
-    .select("project_title, status, fulfillment, digital_pages, digital_pdf_path, price_sku, cover_design")
+    .select("project_title, status, fulfillment, digital_pages, digital_pdf_path, price_sku, cover_design, paid_at")
     .eq("id", orderId)
-    .eq("user_id", userId)
-    .is("deleted_at", null)
-    .maybeSingle();
+    .eq("user_id", userId);
+  if (!opts.admin) query = query.is("deleted_at", null);
+  const { data, error } = await query.maybeSingle();
   if (error) return { data: null, error: { message: error.message } };
   if (!data || data.fulfillment !== "digital") {
     return { data: null, error: { message: "Order not found", code: "NOT_FOUND" } };
   }
-  if (data.status !== "paid") {
+  if (opts.admin ? !data.paid_at : data.status !== "paid") {
     return { data: null, error: { message: "This order's PDF is no longer available.", code: "INVALID_STATE" } };
   }
   const title = (data.project_title as string | null)?.trim() || "coloring-book";

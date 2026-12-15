@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { ArrowLeft, Check, ChevronRight, Copy, ExternalLink, Gift, Loader2, Package, RefreshCw, Truck } from "lucide-react";
+import { ArrowLeft, Check, ChevronRight, Copy, ExternalLink, FileDown, Gift, Loader2, Package, RefreshCw, Truck } from "lucide-react";
 import type { AdminUser } from "@/lib/api/types";
 import type {
   AdminCustomerPurchases,
@@ -605,6 +605,8 @@ function OrderDetailView({
         </Section>
       ) : null}
 
+      {isPrint || o.paidAt ? <OrderFiles userId={userId} order={o} /> : null}
+
       <Section id="order-money" title="Money">
         {unpaid ? <p className="mb-1 text-sm text-v2-muted">Not paid yet, so nothing was charged for the order.</p> : null}
         <DefinitionList
@@ -732,6 +734,66 @@ function OrderDetailView({
         />
       </Section>
     </div>
+  );
+}
+
+type OrderFile = "interior" | "cover" | "book";
+
+/**
+ * The files the order produced, for support: a printed book's interior and cover exactly as
+ * sent to the printer, or the book PDF a digital / Walgreens customer downloads themselves.
+ */
+function OrderFiles({ userId, order: o }: { userId: string; order: AdminOrderDetail["order"] }) {
+  const [busy, setBusy] = useState<OrderFile | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const isPrint = o.fulfillment === "print";
+  const title = orderTitle(o);
+
+  async function download(which: OrderFile) {
+    setBusy(which);
+    setError(null);
+    const file = which === "book" ? undefined : which;
+    const r = await api.adminDownloadOrderPdf(userId, o.id, `${title} ${file ?? "book"} ${shortId(o.id)}`, file);
+    setBusy(null);
+    if (api.isError(r)) setError(r.error.message);
+  }
+
+  const files: { key: OrderFile; label: string }[] = isPrint
+    ? o.hasPrintFiles
+      ? [
+          { key: "interior", label: "Interior PDF" },
+          { key: "cover", label: "Cover PDF" },
+        ]
+      : []
+    : [{ key: "book", label: "Book PDF" }];
+
+  const note = isPrint
+    ? !o.hasPrintFiles
+      ? "Print files are built when the order is paid; none yet."
+      : o.submittedToLuluAt
+        ? `These are the files sent to Lulu ${fullDateTime(o.submittedToLuluAt)}.`
+        : "Built, not sent to the printer yet."
+    : "The same PDF the customer downloads. If no saved copy is left, it is rebuilt from the order's pages.";
+
+  return (
+    <Section id="order-files" title="Files">
+      <p className="mb-2 text-sm text-v2-muted">{note}</p>
+      {files.length ? (
+        <div className="flex flex-wrap gap-2">
+          {files.map((f) => (
+            <button key={f.key} type="button" className="v2-btn-sm" disabled={busy !== null} onClick={() => void download(f.key)}>
+              {busy === f.key ? <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden /> : <FileDown className="h-3.5 w-3.5" aria-hidden />}
+              {f.label}
+            </button>
+          ))}
+        </div>
+      ) : null}
+      {error ? (
+        <p className="mt-2 text-sm text-red-700" role="alert">
+          Couldn&apos;t download: {error}
+        </p>
+      ) : null}
+    </Section>
   );
 }
 
