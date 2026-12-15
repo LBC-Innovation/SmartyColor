@@ -459,7 +459,7 @@ export function createPhotoHandlers(): Pick<
         input.designTheme,
         seekPromptItems(input.seekItems),
         input.seekDifficulty,
-        input.wordSearch ? { wordTheme: input.wordSearch.wordTheme } : null,
+        Boolean(input.wordSearch),
       );
       const reshaped = canvas.orientation !== layout.orientation;
       const seekScene = (input.seekItems?.length ?? 0) > 0;
