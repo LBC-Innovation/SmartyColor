@@ -2042,19 +2042,23 @@ export async function softDeleteOrderAsAdmin(input: {
   return { data: { success: true }, error: null };
 }
 
-/** A print order's print-ready file, for the customer who owns it. */
+/**
+ * A print order's print-ready file, for the customer who owns it. `admin` also finds an order
+ * the customer has hidden, so support can fetch exactly what went to the printer.
+ */
 export async function getPrintOrderFilePath(
   userId: string,
   orderId: string,
   file: "interior" | "cover",
+  opts: { admin?: boolean } = {},
 ): Promise<ApiResult<{ path: string; title: string }>> {
-  const { data, error } = await getSupabaseAdmin()
+  let query = getSupabaseAdmin()
     .from("book_orders")
     .select("project_title, fulfillment, interior_pdf_path, cover_pdf_path")
     .eq("id", orderId)
-    .eq("user_id", userId)
-    .is("deleted_at", null)
-    .maybeSingle();
+    .eq("user_id", userId);
+  if (!opts.admin) query = query.is("deleted_at", null);
+  const { data, error } = await query.maybeSingle();
   if (error) return { data: null, error: { message: error.message } };
   const path = (file === "cover" ? data?.cover_pdf_path : data?.interior_pdf_path) as string | null | undefined;
   if (!data || data.fulfillment === "digital" || !path) {
