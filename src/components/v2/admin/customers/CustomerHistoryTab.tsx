@@ -142,8 +142,9 @@ export function CustomerHistoryTab({ user }: { user: AdminUser }) {
 
       <p className="text-xs text-v2-muted">
         Times are Eastern. Built from the screens they opened while signed in (recorded from Nov 27, 2026), the
-        app&apos;s activity log, AI errors, book carts and orders, the welcome email and reminder emails we sent (other
-        emails, like order and share emails, aren&apos;t recorded), plus card checkouts read live from Stripe
+        app&apos;s activity log, AI errors, book carts and orders, the emails we sent (welcome, reminders, and order
+        confirmation, shipped, canceled and reopened emails; share emails aren&apos;t recorded), plus card checkouts
+        read live from Stripe
         {history.truncated ? "; only the latest 2,000 of each are shown" : ""}.
       </p>
     </div>
