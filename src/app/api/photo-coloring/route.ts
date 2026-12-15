@@ -402,7 +402,7 @@ async function handleLibraryModeForUser(
           seekItems,
           seekDifficulty: album.difficulty,
           seekStartedAt: startedAt,
-          wordSearch: newPuzzle ? { puzzle: newPuzzle, wordTheme: wordAlbum.theme } : null,
+          wordSearch: newPuzzle ? { puzzle: newPuzzle } : null,
         });
   // Everything the game costs (the page, a redraw, the check) is tagged so a book's AI cost can be measured.
   const sheet = seekAlbum

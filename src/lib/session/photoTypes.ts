@@ -27,8 +27,11 @@ export type PhotoColoringGenerateRequest = {
   seekDifficulty?: SeekDifficulty | null;
   /** When the request started (ms since epoch); the Seek & Find redraw is skipped once too much of the time budget is gone. */
   seekStartedAt?: number;
-  /** Word Search: the puzzle to lay onto the page's blank board, and what the words are about. */
-  wordSearch?: { puzzle: WordSearchPuzzle; wordTheme: string | null } | null;
+  /**
+   * Word Search: the puzzle to lay onto the page's blank board. The word theme is deliberately not
+   * here: it only shapes the words, never the drawing (the design theme above does that).
+   */
+  wordSearch?: { puzzle: WordSearchPuzzle } | null;
 };
 
 /** A drawn coloring sheet; for a Seek & Find page, also what the check found on it; for a Word Search page, its puzzle and board. */
