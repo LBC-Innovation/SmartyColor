@@ -495,7 +495,7 @@ export function PageEditorModal(props: Props) {
                     className={fixTile}
                     disabled={fixDisabled}
                     onClick={() => props.onQuickFix("rotate")}
-                    title="Turns the page upside down"
+                    title="Turns the page upside down. In a book, a sideways page prints with its top toward the spine; turn it to face the other way."
                   >
                     <RotateCw className="h-4 w-4" aria-hidden />
                     Rotate

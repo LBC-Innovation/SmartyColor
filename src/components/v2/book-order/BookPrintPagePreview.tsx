@@ -83,6 +83,7 @@ export function BookPrintPagePreview({
               <BookPageImageFill
                 page={page}
                 binding={binding}
+                pageNumber={pageNumber}
                 bookPosition={totalPages ? { pageNumber, totalPages } : undefined}
                 showOverflow={bleed > 0}
               />

@@ -24,6 +24,8 @@ type Props = {
   alt?: string;
   /** Position in the finished book, to show the spine-side gutter a thick paperback gets. */
   bookPosition?: { pageNumber: number; totalPages: number };
+  /** Place in the finished book (1-based), so a sideways sheet turns its top toward the spine. Defaults to bookPosition's. */
+  pageNumber?: number;
   /** Let an edge-to-edge sheet spill past the trimmed page, for a preview that shows the bleed. */
   showOverflow?: boolean;
 };
@@ -37,12 +39,12 @@ const PAGE_H_PT = BOOK_TRIM_HEIGHT_IN * POINTS_PER_INCH;
  * fill the page with the overflow cut off. Never squished either way. The geometry
  * comes from `layoutImageOnPage`, the same function the PDF builder uses.
  */
-export function BookPageImageFill({ page, binding, className, alt = "", bookPosition, showOverflow = false }: Props) {
+export function BookPageImageFill({ page, binding, className, alt = "", bookPosition, pageNumber, showOverflow = false }: Props) {
   const containerRef = useRef<HTMLDivElement>(null);
   const [naturalSize, setNaturalSize] = useState<{ w: number; h: number } | null>(null);
   const [containerWidth, setContainerWidth] = useState<number | null>(null);
 
-  const rotation = printRotationForBookPage(page, binding) as PageRotation;
+  const rotation = printRotationForBookPage(page, binding, pageNumber ?? bookPosition?.pageNumber) as PageRotation;
   // Mirror is applied after the rotation, so it flips the page as the reader sees it.
   const mirror = page.mirrored ? "scaleX(-1) " : "";
 

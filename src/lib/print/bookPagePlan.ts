@@ -187,21 +187,35 @@ export function effectiveOrientation(page: BookWizardPhotoPage): Orientation {
   return page.sheetOrientation;
 }
 
-/** Rotation to preview how art will appear on a portrait book page (may differ from grid if not yet rotated). */
+/**
+ * Clockwise turn that puts a sideways (landscape) sheet's top edge against the spine. Page 1 is a
+ * right-hand page, so odd pages have the spine on their left (a quarter turn counter-clockwise)
+ * and even pages on their right (a quarter turn clockwise). Coloring is easier with the top of the
+ * picture toward the binding and its bottom toward the colorer, so this is the default.
+ */
+export function spineTurnForPage(pageNumber: number): 90 | 270 {
+  return pageNumber % 2 === 0 ? 90 : 270;
+}
+
+/**
+ * Final clockwise rotation of a sheet on its book page. A sheet that already matches the page's
+ * shape keeps the page's own rotation. A sideways sheet is turned so its top faces the spine
+ * (`spineTurnForPage`), on top of the page's own rotation: a sheet the customer turned upside down
+ * in the studio therefore prints with its top toward the outer edge instead, which is how anyone
+ * who wants it that way gets it.
+ *
+ * `pageNumber` is the page's 1-based place in the finished book. Without one the page is taken as
+ * a right-hand page, which every picture is while each prints alone on the front of its sheet.
+ */
 export function displayRotationForPrint(
   page: BookWizardPhotoPage,
   binding: BookBindingSpec,
+  pageNumber = 1,
 ): BookWizardPhotoPage["rotation"] {
   if (effectiveOrientation(page) === binding.requiredOrientation) {
     return page.rotation;
   }
-  for (const extra of [90, 180, 270] as const) {
-    const candidate = ((page.rotation + extra) % 360) as BookWizardPhotoPage["rotation"];
-    if (effectiveOrientation({ ...page, rotation: candidate }) === binding.requiredOrientation) {
-      return candidate;
-    }
-  }
-  return page.rotation;
+  return ((page.rotation + spineTurnForPage(pageNumber)) % 360) as BookWizardPhotoPage["rotation"];
 }
 
 export type BookPageSpread = {
