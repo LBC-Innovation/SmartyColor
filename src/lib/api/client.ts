@@ -21,6 +21,8 @@ import type {
   AdminUserAlbums,
   PackageSlotAction,
   PackageSlotEventsPage,
+  PackageBindingChangeResult,
+  PackageBindingQuote,
   PackageSlotsResult,
 } from "@/lib/admin/userAlbums";
 import type { BookCart, BookCartInput, BookCartSummary } from "@/lib/orders/cartTypes";
@@ -834,6 +836,17 @@ export function adminAdjustPackageSlots(
   input: { action: PackageSlotAction; amount: number | null; reason: string },
 ): Promise<ApiResult<PackageSlotsResult>> {
   return request<PackageSlotsResult>(`/admin/package-slots/${codeId}`, { method: "POST", body: JSON.stringify(input) });
+}
+
+export function adminPackageBindingQuote(codeId: string): Promise<ApiResult<PackageBindingQuote>> {
+  return request<PackageBindingQuote>(`/admin/package-binding/${codeId}`);
+}
+
+export function adminChangePackageBinding(
+  codeId: string,
+  input: { bindingId: string; reason: string; notify: boolean },
+): Promise<ApiResult<PackageBindingChangeResult>> {
+  return request<PackageBindingChangeResult>(`/admin/package-binding/${codeId}`, { method: "POST", body: JSON.stringify(input) });
 }
 
 export function adminUserHistory(userId: string): Promise<ApiResult<UserHistory>> {

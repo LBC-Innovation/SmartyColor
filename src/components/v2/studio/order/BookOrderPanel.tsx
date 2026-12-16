@@ -7,7 +7,7 @@ import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { CreditPaymentLines } from "@/components/v2/studio/order/CreditPaymentLines";
 import { AlertCircle, BookOpen, Check, ChevronDown, Gift, ImageOff, LayoutGrid, LifeBuoy, Loader2, Palette, Truck } from "lucide-react";
 import { PackagePriceSummary } from "@/components/v2/book-packages/PackagePriceSummary";
-import { SwitchBindingModal } from "@/components/v2/book-packages/SwitchBindingModal";
+import { SwitchBindingModal, packageSwitchNeedsAsking } from "@/components/v2/book-packages/SwitchBindingModal";
 import { BOOK_PACKAGES, LOCAL_PRINT_COPY, WALGREENS_COPY } from "@/content/marketing";
 import { trackFormat } from "@/lib/marketing/events";
 import { track } from "@/lib/track";
@@ -266,9 +266,13 @@ export function BookOrderPanel({ order, withoutPage, leftOut, openRow, onOpenRow
    * format; otherwise straight on to the cover (printed), or the total (PDF, or a guest's
    * account card).
    */
-  // A package pays for printing its own binding. Moving the book to another one asks first, because
-  // the package then pays nothing toward printing.
+  // A package pays what printing its own binding costs, toward whichever printed binding the book
+  // is in. Moving to one that costs more (or to a download, which it pays nothing toward) asks first.
   const pkgCode = order.albumPurchaseCode?.source === "package" ? order.albumPurchaseCode : null;
+  const packagePrintCents = pkgCode ? (order.formatPrices[pkgCode.bundle.bindingId]?.bookCents ?? null) : null;
+  function otherPrintCents(id: BookFormatId): number | null {
+    return id === "digital" ? order.digitalCents : id === "walgreens" ? order.walgreensCents : (order.formatPrices[id]?.bookCents ?? null);
+  }
   const [switchTo, setSwitchTo] = useState<{ id: BookFormatId; via: "click" | "arrow" } | null>(null);
   /** "Print locally" was clicked: the partner and store are chosen in a dialog first. */
   const [localPrintOpen, setLocalPrintOpen] = useState(false);
@@ -280,7 +284,13 @@ export function BookOrderPanel({ order, withoutPage, leftOut, openRow, onOpenRow
     proceedFormat(id, via);
   }
   function proceedFormat(id: BookFormatId, via: "click" | "arrow") {
-    if (pkgCode && order.formatChosen && !order.isDigital && order.bindingId === pkgCode.bundle.bindingId && id !== order.bindingId) {
+    if (
+      pkgCode &&
+      order.formatChosen &&
+      id !== order.bindingId &&
+      id !== pkgCode.bundle.bindingId &&
+      packageSwitchNeedsAsking(id, otherPrintCents(id), packagePrintCents)
+    ) {
       setSwitchTo({ id, via });
       return;
     }
@@ -1012,13 +1022,8 @@ export function BookOrderPanel({ order, withoutPage, leftOut, openRow, onOpenRow
           includedPhotos={pkgCode.bundle.includedPages}
           editsPerPhoto={pkgCode.bundle.editsPerPage}
           to={switchTo.id}
-          otherPrintCents={
-            switchTo.id === "digital"
-              ? order.digitalCents
-              : switchTo.id === "walgreens"
-                ? order.walgreensCents
-                : (order.formatPrices[switchTo.id]?.bookCents ?? null)
-          }
+          otherPrintCents={otherPrintCents(switchTo.id)}
+          packagePrintCents={packagePrintCents}
           onKeep={() => setSwitchTo(null)}
           onSwitch={() => {
             track("package_binding_switched", {

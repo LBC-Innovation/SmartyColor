@@ -2022,8 +2022,14 @@ export const BOOK_PACKAGES = {
   orderExtraWithShipping:
     "Your package pays for printing {includedPhotos} photos and the shipping you paid for. The rest is extra, from your wallet balance.",
   orderExtraPages: "Your package pays for printing {includedPhotos} photos. The {k} extra pages and shipping come from your wallet balance.",
+  // Another printed binding: the package pays what printing its own binding costs.
+  orderOtherBindingCovered: "Your package pays for printing your {otherBindingNameLower}. You pay for shipping and its tax.",
+  orderOtherBindingPartial:
+    "Your package pays {packagePrintPrice} toward printing your {otherBindingNameLower}. The {difference} difference, shipping and its tax come from your wallet balance.",
+  // A download or Walgreens file: the package pays nothing toward it.
   orderOtherBinding:
     "You chose a {otherBindingNameLower}, so your package isn't paying toward printing. Switch back to your {bindingNameLower} to use it.",
+  orderPackagePaysLine: "Paid by your package",
   orderSwitchBack: "Switch back",
   orderPrintingLine: "Printing: included by your package",
   orderExtraLine: "Extra pages ({k})",
@@ -2035,6 +2041,11 @@ export const BOOK_PACKAGES = {
     "Your package pays for printing a {bindingNameLower}. If you switch, it won't pay toward printing this book, and the full printing price of {otherPrintPrice} comes from your wallet balance.",
   switchBodyNoPrice:
     "Your package pays for printing a {bindingNameLower}. If you switch, it won't pay toward printing this book, and the full printing price comes from your wallet balance.",
+  // A dearer printed binding: the package still pays what its own binding costs.
+  switchBodyUpgrade:
+    "Your package pays {packagePrintPrice} toward printing, what your {bindingNameLower} costs. Printing a {otherBindingNameLower} is {otherPrintPrice}, so the {difference} difference comes from your wallet balance.",
+  switchBodyUpgradeNoPrice:
+    "Your package pays what printing your {bindingNameLower} costs. A {otherBindingNameLower} costs more to print, so the difference comes from your wallet balance.",
   switchBody2: "Your included photos and Creative Touch-Ups are not affected. You can switch back any time before you order.",
   switchKeep: "Keep my {bindingNameLower}",
   switchConfirm: "Switch to {otherBindingName}",

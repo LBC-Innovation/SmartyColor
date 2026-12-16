@@ -6,13 +6,21 @@ import type {
   AdminAlbumPrepaid,
   AdminBookPageStatus,
   AdminUserAlbums,
+  PackageBindingChangeResult,
+  PackageBindingOption,
+  PackageBindingQuote,
   PackageSlotAction,
   PackageSlotEvent,
   PackageSlotEventsPage,
   PackageSlotsResult,
 } from "@/lib/admin/userAlbums";
 import { BOOK_BINDINGS, withBlankBacks, type BookBindingId } from "@/lib/print/bookBindings";
-import { getSupabaseAdmin } from "@/lib/supabase/service";
+import { clientOrigin } from "@/lib/auth/clientOrigin";
+import { coveredPrintPages } from "@/lib/purchaseCodes/types";
+import { getSupabaseAdmin, getSupabaseAuth } from "@/lib/supabase/service";
+import { packageBindingChangedEmail } from "@/server/email/packageBindingChangedEmail";
+import { sendEmail } from "@/server/email/resend";
+import { pricePrintOrder } from "@/server/pricingService";
 
 function log(level: string, message: string, ctx: Record<string, unknown> = {}) {
   console.log(JSON.stringify({ level, message, ...ctx }));
@@ -295,6 +303,7 @@ export async function getPackageSlotEvents(
       actorName: actorId ? (names.get(actorId) ?? "Staff") : null,
       reason: (r.reason as string | null) ?? null,
       backfill: meta.backfill === true,
+      detail: r.kind === "admin_binding_change" ? bindingChangeDetail(meta) : null,
     };
   });
   const nextBefore = rows.length > SLOT_EVENTS_PAGE ? (page[page.length - 1]?.occurred_at as string) : null;
@@ -365,4 +374,183 @@ export async function adjustPackageSlots(
     },
     error: null,
   };
+}
+
+/** Printing price (our price, before shipping and tax) of a package's pages in a binding. */
+async function packagePrintCents(
+  code: { included_pages: number; backs_included: boolean; shipping_level: string | null },
+  bindingId: BookBindingId,
+): Promise<{ cents: number | null; pageCount: number }> {
+  const pageCount = coveredPrintPages({ includedPages: code.included_pages, bindingId, backsIncluded: code.backs_included });
+  const priced = await pricePrintOrder({ bindingId, pageCount, shippingLevel: code.shipping_level ?? "MAIL" });
+  if (priced.error) {
+    log("error", "packagePrintCents: pricing failed", { bindingId, pageCount, error: priced.error.message });
+    return { cents: null, pageCount };
+  }
+  return { cents: priced.data.price.printPriceCents, pageCount };
+}
+
+async function loadPackage(codeId: string) {
+  const { data, error } = await getSupabaseAdmin()
+    .from("purchase_codes")
+    .select("id, source, status, binding_id, included_pages, backs_included, shipping_level, book_order_id, refunded_at, redeemed_by, project_id, binding_credit_cents")
+    .eq("id", codeId)
+    .maybeSingle();
+  if (error) return { data: null, error: { message: error.message } };
+  if (!data || data.source !== "package") {
+    return { data: null, error: { message: "That pre-paid book wasn't found.", code: "NOT_FOUND" } };
+  }
+  return { data, error: null };
+}
+
+/**
+ * The bindings a pre-paid book could move to, each priced for this package's pages, so the admin
+ * sees what the change credits the package before saving it.
+ */
+export async function quotePackageBinding(codeId: string): Promise<ApiResult<PackageBindingQuote>> {
+  const loaded = await loadPackage(codeId);
+  if (loaded.error) return { data: null, error: loaded.error };
+  const code = loaded.data;
+  const current = code.binding_id as BookBindingId;
+  const base = {
+    included_pages: code.included_pages as number,
+    backs_included: code.backs_included === true,
+    shipping_level: (code.shipping_level as string | null) ?? null,
+  };
+  const ids = Object.keys(BOOK_BINDINGS) as BookBindingId[];
+  const priced = await Promise.all(ids.map((id) => packagePrintCents(base, id)));
+  const options: PackageBindingOption[] = ids.map((id, i) => {
+    const maxIncluded = maxIncludedPages(id, base.backs_included);
+    return {
+      bindingId: id,
+      label: BOOK_BINDINGS[id].shortLabel,
+      printCents: priced[i].cents,
+      pageCount: priced[i].pageCount,
+      fits: base.included_pages <= maxIncluded,
+      maxIncluded,
+    };
+  });
+  return {
+    data: {
+      currentBindingId: current,
+      currentPrintCents: options.find((o) => o.bindingId === current)?.printCents ?? null,
+      options,
+      bindingCreditCents: Number(code.binding_credit_cents) || 0,
+    },
+    error: null,
+  };
+}
+
+const BINDING_ERRORS: Array<[RegExp, string, string]> = [
+  [/code not found/i, "That pre-paid book wasn't found.", "NOT_FOUND"],
+  [/not a package/i, "Only a pre-paid book package can change binding.", "INVALID"],
+  [/code is not active/i, "This pre-paid book isn't active, so its binding can't change.", "INVALID"],
+  [/book already ordered/i, "This book has already been ordered, so its binding can't change.", "INVALID"],
+  [/package refunded/i, "This package was canceled and refunded, so its binding can't change.", "INVALID"],
+  [/same binding/i, "The book is already in that binding.", "INVALID"],
+  [/reason required/i, "Add a reason. It's saved with the change and shown to the customer.", "INVALID"],
+  [/holds at most/i, "The book has more slots than that binding can hold.", "INVALID"],
+];
+
+/**
+ * An admin moves a pre-paid book to another binding. Nothing is charged: the package pays for
+ * printing the new binding in full, and when that costs more, the difference is credited to the
+ * package only (admin_change_package_binding, migration 0067). The customer is emailed if asked.
+ */
+export async function changePackageBinding(input: {
+  adminId: string;
+  codeId: string;
+  toBindingId: BookBindingId;
+  reason: string;
+  notify: boolean;
+}): Promise<ApiResult<PackageBindingChangeResult>> {
+  const loaded = await loadPackage(input.codeId);
+  if (loaded.error) return { data: null, error: loaded.error };
+  const code = loaded.data;
+  const from = code.binding_id as BookBindingId;
+  const base = {
+    included_pages: code.included_pages as number,
+    backs_included: code.backs_included === true,
+    shipping_level: (code.shipping_level as string | null) ?? null,
+  };
+  // Priced on the server, never taken from the form: the credit is what the books record.
+  const [fromPrice, toPrice] = await Promise.all([packagePrintCents(base, from), packagePrintCents(base, input.toBindingId)]);
+  if (fromPrice.cents == null || toPrice.cents == null) {
+    return {
+      data: null,
+      error: { message: "The printer didn't return a price right now, so the change wasn't made. Try again in a moment.", code: "QUOTE_UNAVAILABLE" },
+    };
+  }
+
+  const db = getSupabaseAdmin();
+  const { data, error } = await db.rpc("admin_change_package_binding", {
+    p_code_id: input.codeId,
+    p_to_binding_id: input.toBindingId,
+    p_from_print_cents: fromPrice.cents,
+    p_to_print_cents: toPrice.cents,
+    p_page_count: toPrice.pageCount,
+    p_reason: input.reason,
+    p_admin_id: input.adminId,
+    p_notify: input.notify,
+    p_max_included: maxIncludedPages(input.toBindingId, base.backs_included),
+  });
+  if (error) {
+    const known = BINDING_ERRORS.find(([re]) => re.test(error.message));
+    return { data: null, error: known ? { message: known[1], code: known[2] } : { message: error.message } };
+  }
+  const r = (data ?? {}) as { changeId?: string; creditCents?: number; userId?: string | null; projectId?: string | null };
+  const creditCents = r.creditCents ?? 0;
+  log("info", "Admin changed a pre-paid book's binding", {
+    adminId: input.adminId,
+    codeId: input.codeId,
+    from,
+    to: input.toBindingId,
+    fromPrintCents: fromPrice.cents,
+    toPrintCents: toPrice.cents,
+    creditCents,
+  });
+
+  // A failed send never undoes the change; the row records whether the customer was told.
+  let emailSent = false;
+  if (input.notify && r.userId) {
+    try {
+      const [{ data: auth }, { data: album }] = await Promise.all([
+        getSupabaseAuth().auth.admin.getUserById(r.userId),
+        r.projectId
+          ? db.from("library_projects").select("name").eq("id", r.projectId).maybeSingle()
+          : Promise.resolve({ data: null }),
+      ]);
+      const to = auth.user?.email?.trim();
+      if (to) {
+        const origin = clientOrigin();
+        emailSent = await sendEmail(
+          packageBindingChangedEmail({
+            to,
+            albumName: ((album as { name?: string } | null)?.name ?? "").trim() || "My book",
+            fromLabel: BOOK_BINDINGS[from].shortLabel,
+            toLabel: BOOK_BINDINGS[input.toBindingId].shortLabel,
+            creditCents,
+            reason: input.reason,
+            bookUrl: r.projectId
+              ? `${origin}/studio?${new URLSearchParams({ album: r.projectId, book: "open" }).toString()}`
+              : `${origin}/studio`,
+          }),
+        );
+      }
+    } catch (e) {
+      log("error", "package binding email failed", { codeId: input.codeId, error: String(e) });
+    }
+  }
+  if (r.changeId && input.notify && !emailSent) {
+    await db.from("purchase_code_binding_changes").update({ customer_notified: false }).eq("id", r.changeId);
+  }
+
+  return { data: { fromBindingId: from, toBindingId: input.toBindingId, creditCents, emailSent }, error: null };
+}
+
+function bindingChangeDetail(meta: Record<string, unknown>): string {
+  const label = (id: unknown) => BOOK_BINDINGS[id as BookBindingId]?.shortLabel ?? String(id ?? "?");
+  const credit = Number(meta.creditCents) || 0;
+  const money = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(credit / 100);
+  return `${label(meta.fromBindingId)} → ${label(meta.toBindingId)} · ${credit > 0 ? `${money} credit toward the package` : "no credit"}`;
 }

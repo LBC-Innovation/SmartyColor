@@ -71,7 +71,10 @@ type Props = {
   includedId?: BookBindingId | null;
   /** What to say under the included binding instead of "Paid by your code" (a book package). */
   includedNote?: string;
-  /** The included binding is a package: other bindings show their whole price, not a difference. */
+  /**
+   * The included binding is a package: it pays what printing its own binding costs toward any
+   * printed binding, so a cheaper one shows as included and a dearer one as the difference.
+   */
   packageIncluded?: boolean;
 };
 
@@ -330,14 +333,14 @@ export function BookBindingPicker({
                       </span>
                     ) : card.id === includedId ? (
                       <span className="text-base font-bold text-v2-success-text">Included</span>
-                    ) : priced && includedId && packageIncluded ? (
-                      <span className="text-base font-bold text-v2-ink">{formatCredits(price.bookCents!)}</span>
                     ) : priced && includedId ? (
                       includedPrice?.bookCents != null ? (
                         price.bookCents! > includedPrice.bookCents ? (
                           <span className="text-sm font-bold text-v2-ink">
                             +{formatCredits(price.bookCents! - includedPrice.bookCents)} extra
                           </span>
+                        ) : packageIncluded ? (
+                          <span className="text-base font-bold text-v2-success-text">Included</span>
                         ) : (
                           <span className="text-sm font-bold text-v2-ink">Upgrade for no extra cost</span>
                         )
@@ -358,8 +361,11 @@ export function BookBindingPicker({
                 <span className="mt-0.5 block text-sm leading-snug text-v2-muted line-clamp-2">{card.blurb}</span>
                 <span id={`${idBase}-${card.id}-info`} className="mt-1 flex items-baseline justify-between gap-2 text-xs leading-snug">
                   <span className={cn("min-w-0", unavailable ? "font-semibold text-v2-navy" : "text-v2-muted")}>{facts}</span>
-                  {card.id === includedId ? (
+                  {card.id === includedId ||
+                  (packageIncluded && priced && includedPrice?.bookCents != null && price.bookCents! <= includedPrice.bookCents) ? (
                     <span className="shrink-0 text-v2-success-text">{includedNote ?? "Paid by your code"}</span>
+                  ) : priced && includedId && packageIncluded ? (
+                    <span className="shrink-0 text-v2-muted">Your package pays the rest</span>
                   ) : priced && !includedId ? (
                     <span className="shrink-0 text-v2-muted">+ shipping &amp; tax</span>
                   ) : card.walgreens && !unavailable ? (

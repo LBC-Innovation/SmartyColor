@@ -110,12 +110,44 @@ export type PackageSlotEvent = {
   actorName: string | null;
   reason: string | null;
   backfill: boolean;
+  /** Extra detail for some kinds, e.g. a binding change's "Stapled booklet → Spiral bound · $3.00 credit". */
+  detail?: string | null;
 };
 
 export type PackageSlotEventsPage = {
   events: PackageSlotEvent[];
   /** Pass as `before` for the next page; null when there are no older events. */
   nextBefore: string | null;
+};
+
+/** One binding a pre-paid book could move to, priced for the admin's change-binding form. */
+export type PackageBindingOption = {
+  bindingId: string;
+  label: string;
+  /** Our printing price for this package's pages in this binding (before shipping and tax). */
+  printCents: number | null;
+  /** Printed pages the package covers in this binding. */
+  pageCount: number;
+  /** The book's slots fit this binding's page limit. */
+  fits: boolean;
+  /** The most slots this binding holds for the package. */
+  maxIncluded: number;
+};
+
+export type PackageBindingQuote = {
+  currentBindingId: string;
+  currentPrintCents: number | null;
+  options: PackageBindingOption[];
+  /** Credit already added to the package by earlier binding changes. */
+  bindingCreditCents: number;
+};
+
+export type PackageBindingChangeResult = {
+  fromBindingId: string;
+  toBindingId: string;
+  /** Credit toward the package (never the wallet): the new binding's extra printing cost. */
+  creditCents: number;
+  emailSent: boolean;
 };
 
 export type PackageSlotsResult = {
@@ -191,6 +223,8 @@ export function describeSlotEvent(
         : `Admin removed ${n(e.includedDelta, "slot")} from the book`;
     case "admin_recount":
       return `Admin recounted: ${n(e.usedDelta, "slot")} held by deleted pages given back`;
+    case "admin_binding_change":
+      return "Admin changed the binding";
     case "opening_balance":
       return `${n(e.usedDelta, "slot")} used by pages deleted before this history began`;
     default:

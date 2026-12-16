@@ -2,6 +2,7 @@
 
 import { Check, Truck } from "lucide-react";
 import { ExtraChip } from "@/components/v2/book-packages/AllowanceChips";
+import { bindingNoun } from "@/components/v2/book-packages/SwitchBindingModal";
 import { CreditPaymentLines } from "@/components/v2/studio/order/CreditPaymentLines";
 import type { BookOrder } from "@/components/v2/studio/order/useBookOrder";
 import { BOOK_PACKAGES } from "@/content/marketing";
@@ -44,7 +45,8 @@ function Line({
 /**
  * The price box for an album with a book package. It leads with what the customer pays (shipping
  * and its tax, plus any pages past the package), and shows printing as included. Anything extra
- * says what it is: more pages than included, another binding, or the shipping speed.
+ * says what it is: more pages than included, a binding that costs more to print than the
+ * package's (the package pays what its own costs toward it), or the shipping speed.
  */
 export function PackagePriceSummary({
   order,
@@ -74,7 +76,12 @@ export function PackagePriceSummary({
   const extraPrint = onPackageBinding ? Math.max(0, due - (shipping + tax - prepaid)) : 0;
   const chosen = order.bindingId;
   const otherName =
-    chosen === "digital" ? "print-at-home PDF" : chosen === "walgreens" ? "Walgreens PDF" : BOOK_BINDINGS[chosen].shortLabel.toLowerCase();
+    chosen === "digital" ? "print-at-home PDF" : chosen === "walgreens" ? "Walgreens PDF" : bindingNoun(BOOK_BINDINGS[chosen].shortLabel);
+  // Another printed binding: the package pays what printing its own binding costs toward it.
+  const otherPrinted = !onPackageBinding && !order.isDigital;
+  const printCents = order.printCents ?? 0;
+  const packagePrint = otherPrinted ? Math.max(0, Math.min(printCents, order.coveredCents - pkg.shippingPrepaidCents)) : 0;
+  const difference = Math.max(0, printCents - packagePrint);
 
   let sub: string;
   if (!ready) sub = "Checking your price…";
@@ -85,6 +92,16 @@ export function PackagePriceSummary({
   else if (onPackageBinding)
     sub = fillPackageCopy(BOOK_PACKAGES.orderExtraPages, { ...tokens, k: moreThanIncluded || "" }) ??
       "Your package pays for printing the photos it includes. The extra pages and shipping come from your wallet balance.";
+  else if (otherPrinted && difference === 0)
+    sub = fillPackageCopy(BOOK_PACKAGES.orderOtherBindingCovered, { ...tokens, otherBindingNameLower: otherName }) ?? "";
+  else if (otherPrinted)
+    sub =
+      fillPackageCopy(BOOK_PACKAGES.orderOtherBindingPartial, {
+        ...tokens,
+        otherBindingNameLower: otherName,
+        packagePrintPrice: formatCredits(packagePrint),
+        difference: formatCredits(difference),
+      }) ?? "";
   else
     sub = fillPackageCopy(BOOK_PACKAGES.orderOtherBinding, { ...tokens, otherBindingNameLower: otherName }) ?? "";
 
@@ -101,7 +118,7 @@ export function PackagePriceSummary({
           <p className="text-2xl font-bold tabular-nums">{ready ? formatCredits(onCard) : "…"}</p>
         </div>
         <p className="mt-1 text-xs leading-relaxed opacity-80">{sub}</p>
-        {ready && !onPackageBinding ? (
+        {ready && !onPackageBinding && (!otherPrinted || difference > 0) ? (
           <button type="button" onClick={onSwitchBack} className="v2-hit-y mt-1 text-xs font-semibold text-v2-link">
             {BOOK_PACKAGES.orderSwitchBack}
           </button>
@@ -118,8 +135,16 @@ export function PackagePriceSummary({
               chip={<Check className="h-3.5 w-3.5 text-v2-success-text" strokeWidth={3} aria-hidden />}
             />
           ) : (
-            <Line label={`Printing, ${otherName}`} value={formatCredits(order.printCents ?? 0)} />
+            <Line label={`Printing, ${otherName}`} value={formatCredits(printCents)} />
           )}
+          {otherPrinted && packagePrint > 0 ? (
+            <Line
+              label={BOOK_PACKAGES.orderPackagePaysLine}
+              value={`−${formatCredits(packagePrint)}`}
+              tone="green"
+              chip={<Check className="h-3.5 w-3.5 text-v2-success-text" strokeWidth={3} aria-hidden />}
+            />
+          ) : null}
           {onPackageBinding && extraPrint > 0 ? (
             <Line
               label={fillPackageCopy(BOOK_PACKAGES.orderExtraLine, { k: moreThanIncluded || "more" }) ?? "Extra pages"}
