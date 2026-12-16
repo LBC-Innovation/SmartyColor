@@ -2,9 +2,10 @@
  * Quick fixes for a coloring page, done in the browser on a canvas: no model call, no cost.
  * Each returns a new PNG data URL; the caller stores it as a new version of the page.
  *
- * Rotation is 180° only. The book pipeline turns landscape art to portrait by itself
- * (`displayRotationForPrint` in `src/lib/print/bookPagePlan.ts`), so a 90° turn would either be
- * undone in the book or print sideways. A half turn keeps the page portrait and prints as shown.
+ * Rotation is 180° only. The book pipeline turns landscape art to portrait by itself, top toward
+ * the spine (`displayRotationForPrint` in `src/lib/print/bookPagePlan.ts`), so a 90° turn would either
+ * be undone in the book or print sideways. A half turn keeps a portrait page portrait and prints as
+ * shown; on a landscape page it is how the customer has the top face the outer edge instead.
  */
 
 export type QuickFixKind = "flip" | "rotate" | "bolder" | "clean";

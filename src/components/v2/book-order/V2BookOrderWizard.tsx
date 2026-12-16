@@ -1109,7 +1109,7 @@ export function V2BookOrderWizard({ onCartCreated }: { onCartCreated?: (cartId: 
   /** The book's pages as the server stores them, or null if one isn't saved to the library. */
   function pageManifest(): DigitalBookPage[] | null {
     const pages: DigitalBookPage[] = [];
-    for (const page of plan.allPages) {
+    for (const [index, page] of plan.allPages.entries()) {
       if (page.kind === "blank") {
         pages.push({ kind: "blank", variant: page.variant === "lined" ? "lined" : "plain" });
         continue;
@@ -1130,7 +1130,7 @@ export function V2BookOrderWizard({ onCartCreated }: { onCartCreated?: (cartId: 
       pages.push({
         kind: "photo",
         revisionId: page.revisionId,
-        rotation: printRotationForBookPage(page, binding) as 0 | 90 | 180 | 270,
+        rotation: printRotationForBookPage(page, binding, index + 1) as 0 | 90 | 180 | 270,
         mirrored: page.mirrored === true,
         ...(page.fit === "full" ? { fit: "full" as const } : {}),
       });

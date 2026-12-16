@@ -62,7 +62,7 @@ export function useSoftPrintPages(pages: BookWizardPage[], binding: BookBindingS
       const ppi = bookSheetPpi({
         imageWidth: size.width,
         imageHeight: size.height,
-        rotationDeg: printRotationForBookPage(page, binding) as PageRotation,
+        rotationDeg: printRotationForBookPage(page, binding, index + 1) as PageRotation,
         fit: page.fit,
         gutterIn,
         bleedIn: digital ? 0 : BOOK_BLEED_IN,
