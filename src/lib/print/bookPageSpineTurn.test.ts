@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { BOOK_BINDINGS } from "@/lib/print/bookBindings";
+import { BOOK_BINDINGS, getBookFormat } from "@/lib/print/bookBindings";
 import { displayRotationForPrint, spineTurnForPage } from "@/lib/print/bookPagePlan";
 import type { BookWizardPhotoPage } from "@/lib/print/bookWizardTypes";
 import { layoutImageOnPage, pdfDrawOptions } from "@/lib/print/pageLayout";
@@ -55,6 +55,14 @@ describe("landscape sheets face the spine", () => {
   it("a sheet turned upside down in the studio prints with its top toward the outer edge", () => {
     expect(displayRotationForPrint(photoPage({ rotation: 180 }), binding, 1)).toBe(90);
     expect(displayRotationForPrint(photoPage({ rotation: 180 }), binding, 2)).toBe(270);
+  });
+
+  it("PDF formats print one side, so every landscape page turns toward the left edge", () => {
+    for (const id of ["walgreens", "digital"] as const) {
+      const format = getBookFormat(id);
+      expect(displayRotationForPrint(photoPage({}), format, 1)).toBe(270);
+      expect(displayRotationForPrint(photoPage({}), format, 2)).toBe(270);
+    }
   });
 
   it("leaves portrait sheets as they are", () => {
