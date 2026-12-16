@@ -1,6 +1,7 @@
 import {
   BLANK_BACKS_DEFAULT,
   BOOK_BINDINGS,
+  isDigitalFormat,
   PRINT_BINDING_IDS,
   recommendBinding,
   withBlankBacks,
@@ -206,6 +207,8 @@ export function spineTurnForPage(pageNumber: number): 90 | 270 {
  *
  * `pageNumber` is the page's 1-based place in the finished book. Without one the page is taken as
  * a right-hand page, which every picture is while each prints alone on the front of its sheet.
+ * PDF formats (print at home, Walgreens) print on one side only, so every page there is a front
+ * page and turns the same way whatever its number.
  */
 export function displayRotationForPrint(
   page: BookWizardPhotoPage,
@@ -215,7 +218,8 @@ export function displayRotationForPrint(
   if (effectiveOrientation(page) === binding.requiredOrientation) {
     return page.rotation;
   }
-  return ((page.rotation + spineTurnForPage(pageNumber)) % 360) as BookWizardPhotoPage["rotation"];
+  const side = isDigitalFormat(binding.id) ? 1 : pageNumber;
+  return ((page.rotation + spineTurnForPage(side)) % 360) as BookWizardPhotoPage["rotation"];
 }
 
 export type BookPageSpread = {
