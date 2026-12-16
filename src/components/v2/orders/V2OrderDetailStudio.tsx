@@ -11,6 +11,7 @@ import { V2OrderStatusBadge } from "@/components/v2/orders/V2OrderStatusBadge";
 import { V2OrderTimeline } from "@/components/v2/orders/V2OrderTimeline";
 import { BookOrderCheckoutPanel } from "@/components/v2/orders/BookOrderCheckoutPanel";
 import { AnswerKeyLinkControl } from "@/components/v2/answers/AnswerKeyLinkControl";
+import { BookPhotosLinkControl } from "@/components/v2/orders/BookPhotosLinkControl";
 import { OrderPlacedThanks } from "@/components/v2/orders/OrderPlacedThanks";
 import { CancelOrderButton, formatCancelDeadline } from "@/components/v2/orders/CancelCountdown";
 import { CancelOrderModal, cancelLedgerFor } from "@/components/v2/orders/CancelOrderModal";
@@ -460,6 +461,7 @@ export function V2OrderDetailStudio({ orderId }: { orderId: string }) {
               ) : null}
 
               <AnswerKeyLinkControl orderId={order.id} />
+              <BookPhotosLinkControl orderId={order.id} />
 
               {order.fulfillment !== "digital" ? (
               <section className="v2-panel mb-4 p-4 sm:p-5">

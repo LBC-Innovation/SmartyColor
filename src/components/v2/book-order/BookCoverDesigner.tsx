@@ -576,7 +576,8 @@ export function BookCoverDesigner({ design, onChange, binding, pictures, picture
             {binding.id === "perfect_bound"
               ? "The back cover and spine print in this solid color."
               : "The back cover prints in this solid color."}{" "}
-            &ldquo;Made with ♥ By ColorfulMemories.Net&rdquo; sits at the bottom of the back.
+            The middle of the back has a QR code that opens the photos this book was made from, and &ldquo;Made with ♥ By
+            ColorfulMemories.Net&rdquo; sits at the bottom.
           </p>
         </div>
       </div>

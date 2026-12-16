@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { prepaidBookEmail, welcomeEmail, welcomeExpiryEmail } from "@/server/email/lifecycleEmails";
+import { prepaidBookEmail, referralCreditEmail, welcomeEmail, welcomeExpiryEmail } from "@/server/email/lifecycleEmails";
 
 // Midnight US Eastern starting Jan 3 2027: the gift can be used through Saturday, January 2.
 const EXPIRES_AT = "2027-01-03T05:00:00.000Z";
@@ -74,5 +74,19 @@ describe("prepaidBookEmail", () => {
     const email = prepaidBookEmail({ ...base, pagesMade: 0, followUp: true });
     expect(email.subject).toContain("Still waiting for you");
     expect(email.text).toContain("It includes 40 coloring pages, all still waiting for your photos.");
+  });
+});
+
+describe("referralCreditEmail", () => {
+  it("says the friend signed up with the share link", () => {
+    const email = referralCreditEmail({ to: "a@example.com", amountCents: 500, url: "https://example.com/share" });
+    expect(email.subject).toBe("Your friend joined, and you earned $5.00");
+    expect(email.text).toContain("signed up with your share link");
+  });
+
+  it("names the book's QR code when the sign-up came from it", () => {
+    const email = referralCreditEmail({ to: "a@example.com", amountCents: 500, url: "https://example.com/share", fromBook: true });
+    expect(email.subject).toBe("Someone joined from your coloring book, and you earned $5.00");
+    expect(email.text).toContain("QR code on the back of your coloring book");
   });
 });

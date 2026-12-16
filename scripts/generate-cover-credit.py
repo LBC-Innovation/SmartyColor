@@ -1,6 +1,6 @@
 """
 Traces the lettering of the back-cover credit ("Made with" / [heart] / "By
-ColorfulMemories.Net") from the Fredoka font into plain vector outlines, written
+ColorfulMemories.Net"), and the photos note above the back cover's QR code, from the Fredoka font into plain vector outlines, written
 to src/lib/print/coverCreditArt.ts. With outlines the print PDF needs no
 embedded font, the server needs no fonts installed, and the wizard preview draws
 exactly what prints.
@@ -47,6 +47,7 @@ def trace(text):
 
 before, before_w = trace("Made with")
 after, after_w = trace("By ColorfulMemories.Net")
+note, note_w = trace("Scan below to view the photos this book was made from")
 
 with open(os.path.join(ROOT, "src/lib/print/coverCreditArt.ts"), "w") as out:
     out.write(
@@ -61,7 +62,9 @@ export const COVER_CREDIT_ART = {{
   ascent: {ascent},
   before: {{ width: {before_w}, d: "{before}" }},
   after: {{ width: {after_w}, d: "{after}" }},
+  /** The line above the QR code in the middle of the back cover. */
+  note: {{ width: {note_w}, d: "{note}" }},
 }} as const;
 '''
     )
-print(upm, ascent, before_w, after_w, len(before) + len(after))
+print(upm, ascent, before_w, after_w, note_w, len(before) + len(after) + len(note))
