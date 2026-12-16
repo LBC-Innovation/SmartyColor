@@ -35,6 +35,13 @@ import {
   type SeekFrontPlan,
 } from "@/server/seekFrontPageService";
 import { chargeableCents } from "@/server/pricingService";
+import {
+  bookPhotosUrl,
+  newPhotoLinkToken,
+  photoIdsForPages,
+  preparePhotoLinkForOrder,
+  storePhotoLinkForOrder,
+} from "@/server/bookPhotoLinksService";
 import { getObjectBytes, putObject, removeObjects } from "@/server/storage/libraryFiles";
 import { seekMismatchLogLine } from "@/lib/seek/orderRejection";
 
@@ -399,7 +406,13 @@ export function decodeCoverJpeg(input: unknown): Uint8Array | null {
 async function buildWalgreensPdf(
   userId: string,
   pages: DigitalBookPage[],
-  options: { seek: { plan: SeekFrontPlan; qrUrl: string | null } | null; frontJpeg: Uint8Array; backgroundColor: string },
+  options: {
+    seek: { plan: SeekFrontPlan; qrUrl: string | null } | null;
+    frontJpeg: Uint8Array;
+    backgroundColor: string;
+    /** The back cover's QR code to the book's photos page; null leaves it off. */
+    photosQrUrl: string | null;
+  },
 ): Promise<ApiResult<Uint8Array>> {
   const built = await buildPdf(userId, pages, {
     seek: options.seek,
@@ -409,7 +422,14 @@ async function buildWalgreensPdf(
   if (built.error) return built;
   try {
     const frontJpeg = await compactCoverJpeg(options.frontJpeg);
-    return { data: await wrapWithCovers(built.data!, { frontJpeg, backgroundColor: options.backgroundColor }), error: null };
+    return {
+      data: await wrapWithCovers(built.data!, {
+        frontJpeg,
+        backgroundColor: options.backgroundColor,
+        photosQrUrl: options.photosQrUrl,
+      }),
+      error: null,
+    };
   } catch {
     return { data: null, error: { message: "We couldn't add your cover to the book. Please try again." } };
   }
@@ -474,11 +494,16 @@ export async function createWalgreensBookOrder(input: {
   const seekToken = newAnswerKeyToken();
   const seek = await prepareSeekForOrder({ userId: input.userId, orderId, pages, token: seekToken });
   if (seek.error) return { data: null, error: seek.error };
+  // The back cover's QR code is printed before the order row exists, so its token is chosen now
+  // and the link stored once the purchase succeeds. No photos (or a read error): no code.
+  const photoIds = await photoIdsForPages(pages).catch(() => [] as string[]);
+  const photosToken = photoIds.length > 0 ? newPhotoLinkToken() : null;
 
   const built = await buildWalgreensPdf(input.userId, pages, {
     seek: seek.data,
     frontJpeg,
     backgroundColor: coverDesign.backgroundColor,
+    photosQrUrl: photosToken ? bookPhotosUrl(photosToken) : null,
   });
   if (built.error) return { data: null, error: built.error };
   const pdf = built.data!;
@@ -546,6 +571,9 @@ export async function createWalgreensBookOrder(input: {
   if (seek.data) {
     await storeSeekAnswerKey({ userId: input.userId, orderId, pages, plan: seek.data.plan, token: seekToken, storedPath });
   }
+  if (photosToken) {
+    await storePhotoLinkForOrder({ userId: input.userId, orderId, token: photosToken, photoIds });
+  }
 
   log("info", "Walgreens book ordered", { userId: input.userId, orderId, pageCount: pages.length });
   return {
@@ -608,10 +636,13 @@ export async function getDigitalOrderPdf(
       log("error", "Walgreens book cover could not be restored", { userId, orderId, error: e instanceof Error ? e.message : String(e) });
       return { data: null, error: { message: "Your book's cover couldn't be prepared. Please contact us." } };
     }
+    // The order exists, so its photos link is found (or made, for books from before the QR code).
+    const photosQrUrl = await preparePhotoLinkForOrder({ userId, orderId, pages });
     const rebuilt = await buildWalgreensPdf(userId, pages, {
       seek: seek.data,
       frontJpeg,
       backgroundColor: normalizeCoverDesign(data.cover_design).backgroundColor,
+      photosQrUrl,
     });
     if (rebuilt.error) return { data: null, error: rebuilt.error };
     const bytes = rebuilt.data!;

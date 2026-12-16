@@ -1,7 +1,7 @@
 import { PDFDocument, rgb } from "pdf-lib";
 import { COVER_BLEED_IN, COVER_FRONT_HEIGHT_IN, COVER_FRONT_WIDTH_IN, hexToRgb } from "@/lib/print/bookCover";
 import { coverCreditOrigin } from "@/lib/print/coverCredit";
-import { drawCoverCredit } from "@/lib/print/coverPdf";
+import { drawCoverCredit, drawPhotosNote } from "@/lib/print/coverPdf";
 import { BOOK_TRIM_HEIGHT_IN, BOOK_TRIM_WIDTH_IN, POINTS_PER_INCH } from "@/lib/print/pageLayout";
 
 const pt = (inches: number) => inches * POINTS_PER_INCH;
@@ -10,14 +10,15 @@ const pt = (inches: number) => inches * POINTS_PER_INCH;
  * Same Day Print with Walgreens: one US Letter PDF to upload to Walgreens Document Printing,
  * single-sided and wirebound. Page 1 is the color front cover (it shows through the clear front),
  * then the black and white inside pages, then a color back cover in the design's background color
- * with the Colorful Memories credit, like the printed books' back cover.
+ * with the Colorful Memories credit and, given `photosQrUrl`, the "Scan below to view the photos"
+ * note and QR code, like the printed books' back cover.
  *
  * The front cover image is the print cover (bleed included); the bleed is trimmed off so the
  * trim area fills the page. Store printers leave their own small white edge.
  */
 export async function wrapWithCovers(
   interior: Uint8Array,
-  cover: { frontJpeg: Uint8Array; backgroundColor: string },
+  cover: { frontJpeg: Uint8Array; backgroundColor: string; photosQrUrl?: string | null },
 ): Promise<Uint8Array> {
   const inside = await PDFDocument.load(interior);
   const pdf = await PDFDocument.create();
@@ -45,6 +46,10 @@ export async function wrapWithCovers(
     leftPt: pt(origin.xIn - COVER_BLEED_IN),
     topPt: size[1] - pt(origin.yIn - COVER_BLEED_IN),
   });
+  // The note's geometry is given on the trimmed back cover, which is this whole page.
+  if (cover.photosQrUrl) {
+    drawPhotosNote(back, { backgroundColor: cover.backgroundColor, url: cover.photosQrUrl, leftPt: 0, topPt: size[1] });
+  }
 
   return pdf.save();
 }

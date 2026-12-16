@@ -42,7 +42,7 @@ export function bookPhotosUrl(token: string): string {
 }
 
 /** The library photos behind the book's coloring pages, in page order, each once. */
-async function photoIdsForPages(pages: readonly DigitalBookPage[]): Promise<string[]> {
+export async function photoIdsForPages(pages: readonly DigitalBookPage[]): Promise<string[]> {
   const revisionIds = [...new Set(pages.flatMap((p) => (p.kind === "photo" ? [p.revisionId] : [])))];
   if (revisionIds.length === 0) return [];
   const photoOf = new Map<string, string>();
@@ -113,6 +113,32 @@ export async function preparePhotoLinkForOrder(input: {
       JSON.stringify({ level: "warn", message: "Book photos link not made; cover prints without it", orderId: input.orderId, error: String(e) }),
     );
     return null;
+  }
+}
+
+/**
+ * Store the link for a QR code already printed with `token`, for a book whose PDF is built before
+ * its order row exists (Walgreens). Never throws: a failure is logged, and the printed code then
+ * shows "We couldn't find these photos" rather than failing a paid order.
+ */
+export async function storePhotoLinkForOrder(input: {
+  userId: string;
+  orderId: string;
+  token: string;
+  photoIds: string[];
+}): Promise<void> {
+  try {
+    const { error } = await db()
+      .from("book_photo_links")
+      .upsert(
+        { token: input.token, order_id: input.orderId, user_id: input.userId, photo_ids: input.photoIds },
+        { onConflict: "order_id", ignoreDuplicates: true },
+      );
+    if (error) throw new Error(error.message);
+  } catch (e) {
+    console.error(
+      JSON.stringify({ level: "error", message: "Book photos link not stored; printed QR code has no page", orderId: input.orderId, error: String(e) }),
+    );
   }
 }
 
