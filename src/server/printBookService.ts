@@ -13,6 +13,7 @@ import { buildCoverPdf } from "@/lib/print/coverPdf";
 import { findUnembeddedFonts } from "@/lib/print/pdfFonts";
 import { BOOK_BLEED_IN, bookGutterIn } from "@/lib/print/pageLayout";
 import { buildPdf, parsePages } from "@/server/digitalBookService";
+import { preparePhotoLinkForOrder } from "@/server/bookPhotoLinksService";
 import { prepareInteriorSheet } from "@/server/printSheets";
 import { prepareSeekForOrder } from "@/server/seekAnswerKeysService";
 import { createSignedUpload, getObjectBytes, libraryPaths, putObject, removeObjects } from "@/server/storage/libraryFiles";
@@ -107,7 +108,7 @@ export async function buildPrintFiles(input: {
   // browser), and the order's answer key is made or found so the printed QR code is the final one.
   const seek = await prepareSeekForOrder({ userId: input.userId, orderId: input.orderId, pages: input.pages });
   if (seek.error) return { data: null, error: seek.error };
-  const [front, interior] = await Promise.all([
+  const [front, interior, photosQrUrl] = await Promise.all([
     loadCoverFront(input.userId, input.orderId),
     buildPdf(input.userId, input.pages, {
       gutterIn,
@@ -116,6 +117,8 @@ export async function buildPrintFiles(input: {
       prepareSheet: (dataUrl, page) =>
         prepareInteriorSheet(dataUrl, { rotation: page.rotation, fit: page.fit, gutterIn, bleedIn }),
     }),
+    // The back cover's QR code to the book's photos page; null prints the back without it.
+    preparePhotoLinkForOrder({ userId: input.userId, orderId: input.orderId, pages: input.pages }),
   ]);
   if (front.error) return { data: null, error: front.error };
   if (interior.error) return { data: null, error: interior.error };
@@ -126,6 +129,7 @@ export async function buildPrintFiles(input: {
       bindingId: input.bindingId,
       pageCount: input.pages.length,
       backgroundColor: input.cover.backgroundColor,
+      photosQrUrl,
     });
     // Lulu rejects any file with a font that isn't embedded, so catch that here, before upload.
     for (const [label, bytes] of [["interior", interior.data!], ["cover", cover]] as const) {

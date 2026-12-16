@@ -178,15 +178,17 @@ export function reviewRequestEmail(input: {
   });
 }
 
-export function referralCreditEmail(input: { to: string; amountCents: number; url: string }): OutgoingEmail {
+export function referralCreditEmail(input: { to: string; amountCents: number; url: string; fromBook?: boolean }): OutgoingEmail {
   const amount = usd(input.amountCents);
   return render({
     to: input.to,
-    subject: `Your friend joined, and you earned ${amount}`,
+    subject: input.fromBook ? `Someone joined from your coloring book, and you earned ${amount}` : `Your friend joined, and you earned ${amount}`,
     eyebrow: "Share with a friend",
     heading: `${amount} added to your account`,
     paragraphs: [
-      `A friend you shared Colorful Memories with just signed up, so we've added ${amount} to your wallet.`,
+      input.fromBook
+        ? `Someone scanned the QR code on the back of your coloring book and just signed up with your share link, so we've added ${amount} to your wallet.`
+        : `A friend you shared Colorful Memories with just signed up with your share link, so we've added ${amount} to your wallet.`,
       "Keep sharing your link: every friend who signs up through it adds to your wallet again.",
     ],
     cta: { label: "Share my link", url: input.url },

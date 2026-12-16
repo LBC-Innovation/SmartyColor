@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { BookCoverCredit } from "@/components/v2/book-order/BookCoverCredit";
+import { BookCoverPhotosNote } from "@/components/v2/book-order/BookCoverPhotosNote";
 import { BookCoverCanvas } from "@/components/v2/book-order/BookCoverCanvas";
 import { BookPrintGuidesToggle } from "@/components/v2/book-order/BookPrintGuidesToggle";
 import { BookPrintPagePreview } from "@/components/v2/book-order/BookPrintPagePreview";
@@ -112,6 +113,7 @@ export function BookProofStep({ pages, binding, design, coverSources, confirmed,
             className="relative aspect-[8.5/11] h-full max-w-full overflow-hidden rounded-sm shadow-md"
             style={{ backgroundColor: design.backgroundColor }}
           >
+            <BookCoverPhotosNote backgroundColor={design.backgroundColor} />
             <BookCoverCredit backgroundColor={design.backgroundColor} />
           </div>
         ) : view.single ? (

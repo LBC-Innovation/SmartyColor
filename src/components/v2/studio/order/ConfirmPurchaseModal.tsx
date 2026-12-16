@@ -6,6 +6,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Check, CheckCircle2, ChevronLeft, ChevronRight, Copy, Download, Gift, ImagePlus, Layers, Loader2, NotebookPen, Square, X } from "lucide-react";
 import { BookCoverCanvas } from "@/components/v2/book-order/BookCoverCanvas";
 import { BookCoverCredit } from "@/components/v2/book-order/BookCoverCredit";
+import { BookCoverPhotosNote } from "@/components/v2/book-order/BookCoverPhotosNote";
 import { BookPrintGuidesToggle } from "@/components/v2/book-order/BookPrintGuidesToggle";
 import { BookPrintPagePreview } from "@/components/v2/book-order/BookPrintPagePreview";
 import { BookSheetVersionsModal } from "@/components/v2/book-order/BookSheetVersionsModal";
@@ -270,6 +271,7 @@ export function ConfirmPurchaseModal({ order, initialStep, autoPlace, onClose, o
             />
           ) : item.kind === "back" ? (
             <div className="relative aspect-[8.5/11] h-full max-w-full overflow-hidden rounded-sm shadow-md" style={{ backgroundColor: order.coverDesign.backgroundColor }}>
+              <BookCoverPhotosNote backgroundColor={order.coverDesign.backgroundColor} />
               <BookCoverCredit backgroundColor={order.coverDesign.backgroundColor} />
             </div>
           ) : (
@@ -396,6 +398,7 @@ export function ConfirmPurchaseModal({ order, initialStep, autoPlace, onClose, o
                       <BookCoverCanvas design={order.coverDesign} sources={order.coverSources} bindingId={order.coverBindingId} className="h-full max-w-full rounded-sm" />
                     ) : view.render === "back" ? (
                       <div className="relative aspect-[8.5/11] h-full max-w-full overflow-hidden rounded-sm shadow-md" style={{ backgroundColor: order.coverDesign.backgroundColor }}>
+                        <BookCoverPhotosNote backgroundColor={order.coverDesign.backgroundColor} />
                         <BookCoverCredit backgroundColor={order.coverDesign.backgroundColor} />
                       </div>
                     ) : (

@@ -22,7 +22,8 @@ import { chargeableCents } from "@/server/pricingService";
  *    the album has sat untouched for a day; the follow-up 14 days after the first, and no more.
  *  - review_request: once per account, 2 days after a book is delivered (10 days after it ships
  *    when no delivery date comes back, 3 days after a digital order). Needs REVIEW_URL.
- *  - referral_credit: tells the sharer their friend's sign-up earned them credit.
+ *  - referral_credit: tells the sharer their friend's sign-up earned them credit. Usually already
+ *    sent at the friend's sign-in by notifyReferralCredit; this catches any that missed.
  *  - welcome_expiry_soon / welcome_expiry_today: the sign-up gift still has at least one page left
  *    and expires in 5 days / at the end of today (US Eastern). The job runs at 18:45 Eastern (23:45 UTC; 19:45 in summer time), and
  *    /api/cron/welcome-expiry takes the rest back just after midnight.
@@ -290,6 +291,33 @@ async function reviewRequests(summary: Summary, emails: Map<string, string | nul
   }
 }
 
+type ReferralCreditRow = { referred_user_id: string; referrer_id: string; amount_cents: number };
+
+/** True when the referred account came in through the QR code on a printed book's back cover. */
+async function cameFromBook(referredUserId: string): Promise<boolean> {
+  const { data } = await db().from("profiles").select("attribution").eq("id", referredUserId).maybeSingle();
+  const attr = (data?.attribution ?? null) as { first?: Record<string, unknown>; last?: Record<string, unknown> } | null;
+  // The same touch grant_friend_signup_credit credits: the first one with the campaign, else the last.
+  const touch = [attr?.first, attr?.last].find((t) => t?.utm_campaign === "share_with_a_friend" && t?.ref);
+  return touch?.utm_content === "book";
+}
+
+async function sendReferralCredit(c: ReferralCreditRow, emails: Map<string, string | null>): Promise<"sent" | "skipped" | "failed"> {
+  const to = await emailOf(c.referrer_id, emails);
+  if (!to) return "skipped";
+  return claimAndSend(
+    "referral_credit",
+    c.referrer_id,
+    c.referred_user_id,
+    referralCreditEmail({
+      to,
+      amountCents: c.amount_cents,
+      fromBook: await cameFromBook(c.referred_user_id).catch(() => false),
+      url: `${clientOrigin()}/share?utm_source=lifecycle&utm_medium=email&utm_campaign=referral_credit`,
+    }),
+  );
+}
+
 async function referralCredits(summary: Summary, emails: Map<string, string | null>) {
   const { data: credits, error } = await db()
     .from("referral_credits")
@@ -299,20 +327,34 @@ async function referralCredits(summary: Summary, emails: Map<string, string | nu
     .not("referrer_id", "is", null)
     .limit(MAX_PER_KIND);
   if (error) throw new Error(error.message);
-  for (const c of credits ?? []) {
-    const uid = c.referrer_id as string;
-    const to = await emailOf(uid, emails);
-    if (!to) {
-      summary.referral_credit.skipped++;
-      continue;
-    }
-    const result = await claimAndSend(
-      "referral_credit",
-      uid,
-      c.referred_user_id as string,
-      referralCreditEmail({ to, amountCents: c.amount_cents as number, url: `${clientOrigin()}/share?utm_source=lifecycle&utm_medium=email&utm_campaign=referral_credit` }),
-    );
-    summary.referral_credit[result]++;
+  for (const c of (credits ?? []) as ReferralCreditRow[]) {
+    summary.referral_credit[await sendReferralCredit(c, emails)]++;
+  }
+}
+
+/**
+ * Tell the sharer right away when `referredUserId`'s sign-up just earned them friend credit, rather
+ * than waiting for the daily job (which still catches any this misses; the claim in
+ * lifecycle_emails keeps it to one email). Called after sign-in and sign-up, when the credit (granted
+ * by the database once the email is confirmed and the attribution saved) may have just landed.
+ * An account notice, so it isn't held back by LIFECYCLE_EMAILS_ENABLED. Never throws.
+ */
+export async function notifyReferralCredit(referredUserId: string): Promise<void> {
+  try {
+    if (!emailConfigured()) return;
+    const { data, error } = await db()
+      .from("referral_credits")
+      .select("referred_user_id, referrer_id, amount_cents, created_at")
+      .eq("referred_user_id", referredUserId)
+      .gt("amount_cents", 0)
+      .not("referrer_id", "is", null)
+      .gte("created_at", ago(3))
+      .maybeSingle();
+    if (error || !data) return;
+    const result = await sendReferralCredit(data as ReferralCreditRow, new Map());
+    if (result !== "skipped") log("info", "referral credit email", { referredUserId, result });
+  } catch (e) {
+    log("warn", "referral credit email failed", { referredUserId, error: e instanceof Error ? e.message : String(e) });
   }
 }
 

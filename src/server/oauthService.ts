@@ -1,4 +1,5 @@
 import "server-only";
+import { after } from "next/server";
 import { createHash, randomBytes } from "node:crypto";
 import { clientOrigin, clientOrigins } from "@/lib/auth/clientOrigin";
 import { safeNextPath } from "@/lib/auth/nextPath";
@@ -11,6 +12,7 @@ import {
 import type { Attribution } from "@/lib/marketing/attribution";
 import { getSupabaseAdmin } from "@/lib/supabase/service";
 import { saveAttribution } from "@/server/marketing/attributionService";
+import { notifyReferralCredit } from "@/server/marketing/lifecycleEmailService";
 
 /**
  * Social sign-in for an app whose browser never talks to Supabase directly: the server runs the
@@ -308,6 +310,13 @@ export async function isSuspended(userId: string): Promise<boolean> {
 export async function setUpNewAccount(session: GoTrueSession, attribution: Attribution | null): Promise<void> {
   const userId = session.user.id;
   await saveAttribution("profiles", userId, attribution);
+  // Provider accounts are confirmed on creation, so saving the attribution may have just granted a
+  // friend's sign-up credit: tell the sharer, after the redirect has gone out.
+  try {
+    after(() => notifyReferralCredit(userId));
+  } catch {
+    void notifyReferralCredit(userId);
+  }
   const meta = session.user.user_metadata ?? {};
   const name = [meta.full_name, meta.name].find((v): v is string => typeof v === "string" && v.trim() !== "");
   if (!name) return;

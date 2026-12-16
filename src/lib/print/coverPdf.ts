@@ -14,6 +14,7 @@ import {
   coverCreditOnDark,
   coverCreditOrigin,
 } from "@/lib/print/coverCredit";
+import { COVER_PHOTOS_NOTE, qrPanelPath, roundedSquarePath } from "@/lib/print/coverPhotosNote";
 import { POINTS_PER_INCH } from "@/lib/print/pageLayout";
 
 /**
@@ -23,14 +24,17 @@ import { POINTS_PER_INCH } from "@/lib/print/pageLayout";
  * color, which keeps the spine the same color as the rest of the cover as the
  * guide asks. The back carries the "Made with / ♥ / By ColorfulMemories.Net" credit
  * at the bottom centre, on the safety margin, drawn as outlines so no font has
- * to be embedded. No spine text: Lulu forbids it at 80 pages or fewer and it drifts
- * with trim variance above that.
+ * to be embedded. With `photosQrUrl`, the middle of the back carries "Scan below to view the
+ * photos this book was made from" and a QR code to the book's photos page. No spine text: Lulu
+ * forbids it at 80 pages or fewer and it drifts with trim variance above that.
  */
 export async function buildCoverPdf(input: {
   frontJpeg: Uint8Array;
   bindingId: BookBindingId;
   pageCount: number;
   backgroundColor: string;
+  /** The book's photos page; null prints the back without the note and QR code. */
+  photosQrUrl?: string | null;
 }): Promise<Uint8Array> {
   const spread = coverSpread(input.bindingId, input.pageCount);
   const pt = (inches: number) => inches * POINTS_PER_INCH;
@@ -60,7 +64,37 @@ export async function buildCoverPdf(input: {
   const origin = coverCreditOrigin();
   drawCoverCredit(page, { backgroundColor: input.backgroundColor, leftPt: pt(origin.xIn), topPt: pt(spread.heightIn - origin.yIn) });
 
+  if (input.photosQrUrl) {
+    // The back cover is the left panel: its trimmed top-left is one bleed in from the file's.
+    drawPhotosNote(page, {
+      backgroundColor: input.backgroundColor,
+      url: input.photosQrUrl,
+      leftPt: pt(COVER_BLEED_IN),
+      topPt: pt(spread.heightIn - COVER_BLEED_IN),
+    });
+  }
+
   return pdf.save();
+}
+
+/**
+ * The photos note and its QR code, centred on the back cover. `leftPt`/`topPt` are the trimmed back
+ * cover's top-left in page points (pdf-lib's y up). The note uses the credit's ink; the QR code is
+ * dark on a white panel so it scans on any cover.
+ */
+export function drawPhotosNote(page: PDFPage, input: { backgroundColor: string; url: string; leftPt: number; topPt: number }) {
+  const ink = hexToRgb(coverCreditOnDark(input.backgroundColor) ? COVER_CREDIT_LIGHT : COVER_CREDIT_DARK);
+  const { note, panel, unitIn } = COVER_PHOTOS_NOTE;
+  page.drawSvgPath(note.d, {
+    x: input.leftPt + note.xIn * POINTS_PER_INCH,
+    y: input.topPt - note.yIn * POINTS_PER_INCH,
+    scale: unitIn * POINTS_PER_INCH,
+    color: rgb(ink.r, ink.g, ink.b),
+  });
+  const size = panel.sizeIn * POINTS_PER_INCH;
+  const at = { x: input.leftPt + panel.xIn * POINTS_PER_INCH, y: input.topPt - panel.yIn * POINTS_PER_INCH };
+  page.drawSvgPath(roundedSquarePath(size, panel.radiusIn * POINTS_PER_INCH), { ...at, color: rgb(1, 1, 1) });
+  page.drawSvgPath(qrPanelPath(input.url, size), { ...at, color: rgb(0, 0, 0) });
 }
 
 /**

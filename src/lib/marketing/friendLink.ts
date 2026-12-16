@@ -11,10 +11,13 @@ export const FRIEND_CAMPAIGN = "share_with_a_friend";
 /** Query param on a shared link saying how it was sent. */
 export const FRIEND_VIA_PARAM = "v";
 
-/** How the link was sent, kept as utm_content so reports can tell a scan from a text. */
-export type FriendLinkVia = "link" | "qr" | "sms" | "email";
+/**
+ * How the link was sent, kept as utm_content so reports can tell a scan from a text. "book" is the
+ * QR code on a printed book's back cover, which opens the book's photos page (/photos/TOKEN).
+ */
+export type FriendLinkVia = "link" | "qr" | "sms" | "email" | "book";
 
-const VIAS: readonly FriendLinkVia[] = ["link", "qr", "sms", "email"];
+const VIAS: readonly FriendLinkVia[] = ["link", "qr", "sms", "email", "book"];
 
 export function friendPath(code: string, via: FriendLinkVia = "link"): string {
   const path = `/friend/${encodeURIComponent(code)}`;
