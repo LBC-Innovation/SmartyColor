@@ -2,7 +2,7 @@ import "server-only";
 import { randomInt } from "node:crypto";
 import type { ApiResult } from "@/lib/api/types";
 import type { Attribution } from "@/lib/marketing/attribution";
-import { BOOK_BINDINGS, isPrintBindingId } from "@/lib/print/bookBindings";
+import { BOOK_BINDINGS, isPrintBindingId, type BookBindingId } from "@/lib/print/bookBindings";
 import type { ShippingAddress } from "@/lib/orders/types";
 import { SITE_URL } from "@/lib/siteUrl";
 import { getSupabaseAdmin, getSupabaseAuth } from "@/lib/supabase/service";
@@ -658,8 +658,9 @@ export async function purchaseCodeBookCoverage(input: {
   orderId?: string | null;
   pageCount: number;
   /**
-   * The binding the order is in. A package pays for printing its own binding only: an order in
-   * another binding gets no coverage from it. Admin codes ignore this (they cover a book's price).
+   * The binding the order is in. A package pays what printing its own binding costs: all of a
+   * cheaper or same-priced binding, that much toward a dearer one, nothing toward a download. Admin
+   * codes ignore this (they cover a book's price).
    */
   bindingId?: string | null;
   shippingAddress: Pick<ShippingAddress, "city" | "state_code" | "postcode" | "country_code">;
@@ -679,31 +680,32 @@ export async function purchaseCodeBookCoverage(input: {
   // Shipping a package's buyer paid up front. It is applied to whatever book this album orders;
   // the caller caps the coverage at the order's total.
   const shippingPrepaid = shippingIncluded ? 0 : Number(row.shipping_prepaid_cents) || 0;
-  // A package pays toward printing its own binding, and nothing toward another one (but shipping
-  // paid with it still counts).
+  const address = {
+    city: input.shippingAddress.city,
+    state_code: input.shippingAddress.state_code ?? "",
+    postcode: input.shippingAddress.postcode,
+    country_code: input.shippingAddress.country_code,
+  };
+  // A package moved to another printed binding still pays what printing its own binding costs:
+  // all of a cheaper (or same-priced) binding, and that much toward a dearer one. A download or a
+  // Walgreens file is not a printed binding, so only shipping paid with the package counts there.
   if (!shippingIncluded && input.bindingId && input.bindingId !== bundle.bindingId) {
-    return shippingPrepaid > 0
-      ? { data: { codeId: row.id as string, coveredCents: shippingPrepaid }, error: null }
-      : { data: null, error: null };
+    if (!isPrintBindingId(input.bindingId)) {
+      return shippingPrepaid > 0
+        ? { data: { codeId: row.id as string, coveredCents: shippingPrepaid }, error: null }
+        : { data: null, error: null };
+    }
+    const [own, other] = await Promise.all([
+      priceIncludedPrint(bundle, bundle.bindingId, input.pageCount, address),
+      priceIncludedPrint(bundle, input.bindingId, input.pageCount, address),
+    ]);
+    if (own.error) return { data: null, error: own.error };
+    if (other.error) return { data: null, error: other.error };
+    const print = Math.min(own.data.price.printPriceCents, other.data.price.printPriceCents);
+    const coveredCents = bundle.maxBookCents != null ? Math.min(print + shippingPrepaid, bundle.maxBookCents) : print + shippingPrepaid;
+    return { data: { codeId: row.id as string, coveredCents }, error: null };
   }
-  // The included book's page count for this order: no more than the code covers, fitted to the
-  // code's binding (an order in another binding can have a count this one can't print).
-  const spec = BOOK_BINDINGS[bundle.bindingId];
-  const covered = coveredPrintPages(bundle);
-  let pageCount = Math.max(Math.min(input.pageCount, covered), spec.minPages);
-  if (pageCount % spec.pageMultiple !== 0) pageCount += spec.pageMultiple - (pageCount % spec.pageMultiple);
-  pageCount = Math.min(pageCount, Math.max(covered, spec.minPages));
-  const priced = await pricePrintOrder({
-    bindingId: bundle.bindingId,
-    pageCount,
-    shippingLevel: bundle.shippingLevel,
-    shippingAddress: {
-      city: input.shippingAddress.city,
-      state_code: input.shippingAddress.state_code ?? "",
-      postcode: input.shippingAddress.postcode,
-      country_code: input.shippingAddress.country_code,
-    },
-  });
+  const priced = await priceIncludedPrint(bundle, bundle.bindingId, input.pageCount, address);
   if (priced.error) return { data: null, error: priced.error };
   // An admin code covers print + standard shipping + tax. A package covers the printed book only:
   // shipping and the tax on it stay with the customer's wallet, less any shipping paid up front.
@@ -712,4 +714,22 @@ export async function purchaseCodeBookCoverage(input: {
     : priced.data.price.printPriceCents + shippingPrepaid;
   const coveredCents = bundle.maxBookCents != null ? Math.min(full, bundle.maxBookCents) : full;
   return { data: { codeId: row.id as string, coveredCents }, error: null };
+}
+
+/**
+ * The included book priced in a binding: the code's pages fitted to that binding's page rules, no
+ * more than this order has (a package never pays for pages the book doesn't have).
+ */
+async function priceIncludedPrint(
+  bundle: PurchaseCodeBundle,
+  bindingId: BookBindingId,
+  orderPageCount: number,
+  address: { city: string; state_code: string; postcode: string; country_code: string },
+) {
+  const spec = BOOK_BINDINGS[bindingId];
+  const covered = coveredPrintPages({ ...bundle, bindingId });
+  let pageCount = Math.max(Math.min(orderPageCount, covered), spec.minPages);
+  if (pageCount % spec.pageMultiple !== 0) pageCount += spec.pageMultiple - (pageCount % spec.pageMultiple);
+  pageCount = Math.min(pageCount, Math.max(covered, spec.minPages));
+  return pricePrintOrder({ bindingId, pageCount, shippingLevel: bundle.shippingLevel, shippingAddress: address });
 }

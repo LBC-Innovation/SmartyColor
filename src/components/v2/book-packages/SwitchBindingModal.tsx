@@ -8,8 +8,10 @@ import { formatCredits } from "@/lib/credits/money";
 import { BOOK_BINDINGS, getBookFormat, isDigitalFormat, type BookBindingId, type BookFormatId } from "@/lib/print/bookBindings";
 
 /**
- * Asked before a package book is moved to another binding: the package only pays for printing its
- * own binding, so switching puts the whole printing price on the customer's credit.
+ * Asked before a package book is moved somewhere that costs more. Another printed binding still
+ * gets what printing the package's own binding costs, so only the difference comes from the
+ * wallet; a download or Walgreens file gets nothing toward it. A cheaper or same-priced printed
+ * binding is covered in full and needs no question (see packageSwitchNeedsAsking).
  */
 export function SwitchBindingModal({
   packageBindingId,
@@ -17,6 +19,7 @@ export function SwitchBindingModal({
   editsPerPhoto,
   to,
   otherPrintCents,
+  packagePrintCents,
   onKeep,
   onSwitch,
 }: {
@@ -26,16 +29,26 @@ export function SwitchBindingModal({
   to: BookFormatId;
   /** The other format's printing price, when it is known. */
   otherPrintCents: number | null;
+  /** What printing the package's own binding costs for this book, when it is known. */
+  packagePrintCents: number | null;
   onKeep: () => void;
   onSwitch: () => void;
 }) {
   const tokens = packageTokens({ bindingId: packageBindingId, includedPhotos, editsPerPhoto });
   const otherName = isDigitalFormat(to) ? getBookFormat(to).shortLabel : BOOK_BINDINGS[to].shortLabel;
-  const values = { ...tokens, otherBindingName: otherName };
-  const body =
-    (otherPrintCents != null
-      ? fillPackageCopy(BOOK_PACKAGES.switchBody, { ...values, otherPrintPrice: formatCredits(otherPrintCents) })
-      : null) ?? fillPackageCopy(BOOK_PACKAGES.switchBodyNoPrice, values);
+  const values = { ...tokens, otherBindingName: otherName, otherBindingNameLower: bindingNoun(otherName) };
+  const body = isDigitalFormat(to)
+    ? ((otherPrintCents != null
+        ? fillPackageCopy(BOOK_PACKAGES.switchBody, { ...values, otherPrintPrice: formatCredits(otherPrintCents) })
+        : null) ?? fillPackageCopy(BOOK_PACKAGES.switchBodyNoPrice, values))
+    : ((otherPrintCents != null && packagePrintCents != null
+        ? fillPackageCopy(BOOK_PACKAGES.switchBodyUpgrade, {
+            ...values,
+            otherPrintPrice: formatCredits(otherPrintCents),
+            packagePrintPrice: formatCredits(packagePrintCents),
+            difference: formatCredits(Math.max(0, otherPrintCents - packagePrintCents)),
+          })
+        : null) ?? fillPackageCopy(BOOK_PACKAGES.switchBodyUpgradeNoPrice, values));
   return (
     <V2Modal
       onClose={onKeep}
@@ -57,4 +70,24 @@ export function SwitchBindingModal({
       </div>
     </V2Modal>
   );
+}
+
+/** "Spiral bound" → "spiral bound book"; "Paperback" → "paperback". */
+export function bindingNoun(shortLabel: string): string {
+  return /bound$/i.test(shortLabel) ? `${shortLabel.toLowerCase()} book` : shortLabel.toLowerCase();
+}
+
+/**
+ * Whether moving a package book to `to` needs the customer's OK: a download or Walgreens file
+ * (the package pays nothing toward it), or a printed binding that costs more to print than the
+ * package's own (or whose price isn't known yet). A cheaper or same-priced binding is covered.
+ */
+export function packageSwitchNeedsAsking(
+  to: BookFormatId,
+  otherPrintCents: number | null,
+  packagePrintCents: number | null,
+): boolean {
+  if (isDigitalFormat(to)) return true;
+  if (otherPrintCents == null || packagePrintCents == null) return true;
+  return otherPrintCents > packagePrintCents;
 }
