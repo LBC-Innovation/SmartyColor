@@ -1,4 +1,5 @@
 import "server-only";
+import { after } from "next/server";
 import { renderWordKeyPages, wordKeyPlanForPages } from "@/server/wordKeyService";
 import type { ApiResult } from "@/lib/api/types";
 import { INSUFFICIENT_CREDITS_CODE } from "@/lib/credits/pricing";
@@ -254,6 +255,39 @@ export async function buildPdf(
 
 function pdfPath(userId: string, orderId: string) {
   return `${userId}/_orders/${orderId}.pdf`;
+}
+
+/**
+ * Where a rebuilt copy of an order's PDF goes: a new name every time. Storage downloads are served
+ * through a CDN cache for up to an hour, so bytes saved over the old name would keep downloading as
+ * the old file.
+ */
+export function rebuiltPdfPath(userId: string, orderId: string): string {
+  return `${userId}/_orders/${orderId}-${Date.now().toString(36)}.pdf`;
+}
+
+/**
+ * Keep a rebuilt PDF in place of `oldPath`: save it under a new name, point the order at it, then
+ * remove the old file. If the order no longer points at `oldPath` (another rebuild won), the new
+ * copy is removed instead. Never throws.
+ */
+export async function replaceStoredPdf(input: { userId: string; orderId: string; oldPath: string; bytes: Uint8Array }): Promise<void> {
+  const { userId, orderId, oldPath } = input;
+  const newPath = rebuiltPdfPath(userId, orderId);
+  const audit = { actorId: userId, source: "replaced" as const };
+  try {
+    await putObject(newPath, input.bytes, "application/pdf", { actorId: userId, source: "book_order" });
+    const { data, error } = await getSupabaseAdmin()
+      .from("book_orders")
+      .update({ digital_pdf_path: newPath })
+      .eq("id", orderId)
+      .eq("digital_pdf_path", oldPath)
+      .select("id");
+    if (error) throw new Error(error.message);
+    await removeObjects([data && data.length > 0 ? oldPath : newPath], audit);
+  } catch (e) {
+    log("warn", "Rebuilt book PDF could not be kept", { userId, orderId, error: e instanceof Error ? e.message : String(e) });
+  }
 }
 
 /**
@@ -614,7 +648,7 @@ export async function getDigitalOrderPdf(
     try {
       const obj = await getObjectBytes(storedPath);
       // A Walgreens copy saved before its pages were packed small is too big to upload there:
-      // rebuild it (and save the smaller one over it) instead.
+      // rebuild it (and keep the smaller one in its place) instead.
       if (!isWalgreens || obj.bytes.byteLength <= WALGREENS_MAX_FILE_BYTES) {
         return { data: { bytes: obj.bytes, title }, error: null };
       }
@@ -647,10 +681,14 @@ export async function getDigitalOrderPdf(
     if (rebuilt.error) return { data: null, error: rebuilt.error };
     const bytes = rebuilt.data!;
     if (storedPath) {
-      // Keep the rebuilt copy so the next download is quick again; the download works either way.
-      void putObject(storedPath, bytes, "application/pdf", { actorId: userId, source: "book_order" }).catch((e) =>
-        log("warn", "Walgreens book PDF could not be saved again", { userId, orderId, error: e instanceof Error ? e.message : String(e) }),
-      );
+      // Keep the rebuilt copy so the next download is quick again (under a new name, so the CDN
+      // can't serve the old one); the download works either way.
+      const keep = () => replaceStoredPdf({ userId, orderId, oldPath: storedPath, bytes });
+      try {
+        after(keep);
+      } catch {
+        void keep();
+      }
     }
     return { data: { bytes, title }, error: null };
   }
