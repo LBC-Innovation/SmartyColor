@@ -737,58 +737,85 @@ function OrderDetailView({
   );
 }
 
-type OrderFile = "interior" | "cover" | "cover-split" | "book-full" | "book-full-no-blanks" | "book";
+type OrderFile = api.AdminOrderFile | "book";
+
+/** A download in the Files list: `label` names it in the dropdown, `name` finishes "Download …". */
+type OrderFileOption = { key: OrderFile; label: string; name: string; group: string };
+
+const PRINT_FILE_OPTIONS: OrderFileOption[] = [
+  { group: "Letter pages (8.5×11)", key: "book-full", label: "Full book: every page", name: "full book" },
+  { group: "Letter pages (8.5×11)", key: "book-full-no-blanks", label: "Full book without blanks", name: "full book without blanks" },
+  { group: "Letter pages (8.5×11)", key: "interior-no-blanks", label: "Interior pages without blanks", name: "interior without blanks" },
+  { group: "Letter pages (8.5×11)", key: "cover-split", label: "Cover: front + back pages", name: "cover front + back" },
+  { group: "As sent to Lulu", key: "interior", label: "Interior PDF", name: "interior PDF" },
+  { group: "As sent to Lulu", key: "cover", label: "Cover PDF (one spread)", name: "cover PDF" },
+];
+
+const DIGITAL_FILE_OPTIONS: OrderFileOption[] = [{ group: "", key: "book", label: "Book PDF", name: "book PDF" }];
 
 /**
- * The files the order produced, for support: a printed book's interior and cover exactly as
- * sent to the printer, or the book PDF a digital / Walgreens customer downloads themselves.
+ * The files the order produced, for support: a printed book's interior and cover exactly as sent to
+ * the printer plus letter-size versions of them, or the book PDF a digital / Walgreens customer
+ * downloads themselves. Pick one from the list, then download it.
  */
 function OrderFiles({ userId, order: o }: { userId: string; order: AdminOrderDetail["order"] }) {
-  const [busy, setBusy] = useState<OrderFile | null>(null);
-  const [error, setError] = useState<string | null>(null);
   const isPrint = o.fulfillment === "print";
+  const options = isPrint ? (o.hasPrintFiles ? PRINT_FILE_OPTIONS : []) : DIGITAL_FILE_OPTIONS;
+  const [selected, setSelected] = useState<OrderFile>(options[0]?.key ?? "book");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const title = orderTitle(o);
+  const option = options.find((f) => f.key === selected) ?? options[0];
 
-  async function download(which: OrderFile) {
-    setBusy(which);
+  async function download() {
+    if (!option) return;
+    setBusy(true);
     setError(null);
-    const file = which === "book" ? undefined : which;
+    const file = option.key === "book" ? undefined : option.key;
     const r = await api.adminDownloadOrderPdf(userId, o.id, `${title} ${file ?? "book"} ${shortId(o.id)}`, file);
-    setBusy(null);
+    setBusy(false);
     if (api.isError(r)) setError(r.error.message);
   }
 
-  const files: { key: OrderFile; label: string }[] = isPrint
-    ? o.hasPrintFiles
-      ? [
-          { key: "interior", label: "Interior PDF" },
-          { key: "cover", label: "Cover PDF" },
-          { key: "cover-split", label: "Cover PDF (front + back, 8.5×11)" },
-          { key: "book-full", label: "Full book PDF (every page, 8.5×11)" },
-          { key: "book-full-no-blanks", label: "Full book PDF without blanks (8.5×11)" },
-        ]
-      : []
-    : [{ key: "book", label: "Book PDF" }];
-
+  const groups = [...new Set(options.map((f) => f.group))];
   const note = isPrint
     ? !o.hasPrintFiles
       ? "Print files are built when the order is paid; none yet."
       : o.submittedToLuluAt
-        ? `These are the files sent to Lulu ${fullDateTime(o.submittedToLuluAt)}.`
+        ? `Made from the files sent to Lulu ${fullDateTime(o.submittedToLuluAt)}.`
         : "Built, not sent to the printer yet."
     : "The same PDF the customer downloads. If no saved copy is left, it is rebuilt from the order's pages.";
 
   return (
     <Section id="order-files" title="Files">
       <p className="mb-2 text-sm text-v2-muted">{note}</p>
-      {files.length ? (
-        <div className="flex flex-wrap gap-2">
-          {files.map((f) => (
-            <button key={f.key} type="button" className="v2-btn-sm" disabled={busy !== null} onClick={() => void download(f.key)}>
-              {busy === f.key ? <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden /> : <FileDown className="h-3.5 w-3.5" aria-hidden />}
-              {f.label}
-            </button>
-          ))}
+      {option ? (
+        <div className="flex flex-wrap items-center gap-2">
+          {options.length > 1 ? (
+            <select
+              aria-label="File to download"
+              className="v2-input min-w-0 flex-1 sm:max-w-xs"
+              value={option.key}
+              disabled={busy}
+              onChange={(e) => setSelected(e.target.value as OrderFile)}
+            >
+              {groups.map((group) => (
+                <optgroup key={group} label={group}>
+                  {options
+                    .filter((f) => f.group === group)
+                    .map((f) => (
+                      <option key={f.key} value={f.key}>
+                        {f.label}
+                      </option>
+                    ))}
+                </optgroup>
+              ))}
+            </select>
+          ) : null}
+          <button type="button" className="v2-btn-sm" disabled={busy} onClick={() => void download()}>
+            {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden /> : <FileDown className="h-3.5 w-3.5" aria-hidden />}
+            Download {option.name}
+          </button>
         </div>
       ) : null}
       {error ? (

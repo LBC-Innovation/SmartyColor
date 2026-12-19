@@ -2,7 +2,7 @@ import { PDFDocument } from "pdf-lib";
 import { jsonError } from "@/lib/api/respond";
 import { requireAuthRequest } from "@/lib/auth/routeHelpers";
 import { isBlankPrintPage } from "@/lib/orders/blankBacks";
-import { buildFullBookPdf, splitCoverPdf } from "@/lib/print/coverPdf";
+import { buildFullBookPdf, buildInteriorLetterPdf, splitCoverPdf } from "@/lib/print/coverPdf";
 import { getDigitalOrderPdf } from "@/server/digitalBookService";
 import { getPrintOrderFilePath, getPrintOrderPages } from "@/server/ordersService";
 import { getObjectBytes } from "@/server/storage/libraryFiles";
@@ -36,26 +36,30 @@ async function loadPdf(userId: string, orderId: string, file: string | null): Pr
     }
   }
 
-  if (file === "book-full" || file === "book-full-no-blanks") {
-    const noBlanks = file === "book-full-no-blanks";
+  if (file === "book-full" || file === "book-full-no-blanks" || file === "interior-no-blanks") {
+    const withCovers = file !== "interior-no-blanks";
+    const noBlanks = file !== "book-full";
     const [cover, interior, pages] = await Promise.all([
-      loadPrintFile(userId, orderId, "cover"),
+      withCovers ? loadPrintFile(userId, orderId, "cover") : null,
       loadPrintFile(userId, orderId, "interior"),
       noBlanks ? getPrintOrderPages(userId, orderId) : null,
     ]);
-    if (cover.error) return cover;
+    if (cover?.error) return cover;
     if (interior.error) return interior;
     if (pages?.error) return { data: null, error: pages.error };
-    const title = cover.data!.title.replace(/ cover$/, "");
+    const title = interior.data!.title.replace(/ interior$/, "");
     try {
       const keep = pages ? (i: number) => !isBlankPrintPage(pages.data![i]) : undefined;
       if (pages && (await PDFDocument.load(interior.data!.bytes)).getPageCount() !== pages.data!.length) {
         return { data: null, error: { message: "The interior file and the order's page list don't match", code: "INVALID_STATE" } };
       }
-      const bytes = await buildFullBookPdf(cover.data!.bytes, interior.data!.bytes, keep);
-      return { data: { bytes, title: `${title} full book${noBlanks ? " no blanks" : ""}` }, error: null };
+      const bytes = cover
+        ? await buildFullBookPdf(cover.data!.bytes, interior.data!.bytes, keep)
+        : await buildInteriorLetterPdf(interior.data!.bytes, keep);
+      const name = withCovers ? `full book${noBlanks ? " no blanks" : ""}` : "interior no blanks";
+      return { data: { bytes, title: `${title} ${name}` }, error: null };
     } catch {
-      return { data: null, error: { message: "The print files couldn't be joined into one book" } };
+      return { data: null, error: { message: "The print files couldn't be made into one PDF" } };
     }
   }
 
@@ -67,7 +71,8 @@ async function loadPdf(userId: string, orderId: string, file: string | null): Pr
  * one of the print-ready PDFs sent to the printer, with `?file=cover-split` that cover as two
  * 8.5 × 11″ pages (front, then back), with `?file=book-full` the whole book as 8.5 × 11″ pages
  * (front, every interior page, back), with `?file=book-full-no-blanks` the same without the
- * empty pages and one-sided backs, otherwise the digital / Walgreens book PDF
+ * empty pages and one-sided backs, with `?file=interior-no-blanks` only the interior pages, cut to
+ * 8.5 × 11″, without those blanks, otherwise the digital / Walgreens book PDF
  * the customer downloads themselves.
  */
 export async function GET(request: Request, { params }: Params) {
