@@ -737,7 +737,7 @@ function OrderDetailView({
   );
 }
 
-type OrderFile = "interior" | "cover" | "book";
+type OrderFile = "interior" | "cover" | "cover-split" | "book";
 
 /**
  * The files the order produced, for support: a printed book's interior and cover exactly as
@@ -763,6 +763,7 @@ function OrderFiles({ userId, order: o }: { userId: string; order: AdminOrderDet
       ? [
           { key: "interior", label: "Interior PDF" },
           { key: "cover", label: "Cover PDF" },
+          { key: "cover-split", label: "Cover PDF (front + back, 8.5×11)" },
         ]
       : []
     : [{ key: "book", label: "Book PDF" }];
