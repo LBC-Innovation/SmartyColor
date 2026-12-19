@@ -689,7 +689,7 @@ export function adminDownloadOrderPdf(
   userId: string,
   orderId: string,
   fileName: string,
-  file?: "interior" | "cover" | "cover-split",
+  file?: "interior" | "cover" | "cover-split" | "book-full" | "book-full-no-blanks",
 ): Promise<ApiResult<true>> {
   return savePdf(`/api/admin/users/${userId}/purchases/${orderId}/pdf${file ? `?file=${file}` : ""}`, fileName);
 }

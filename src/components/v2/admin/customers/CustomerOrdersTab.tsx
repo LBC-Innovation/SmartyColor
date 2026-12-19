@@ -737,7 +737,7 @@ function OrderDetailView({
   );
 }
 
-type OrderFile = "interior" | "cover" | "cover-split" | "book";
+type OrderFile = "interior" | "cover" | "cover-split" | "book-full" | "book-full-no-blanks" | "book";
 
 /**
  * The files the order produced, for support: a printed book's interior and cover exactly as
@@ -764,6 +764,8 @@ function OrderFiles({ userId, order: o }: { userId: string; order: AdminOrderDet
           { key: "interior", label: "Interior PDF" },
           { key: "cover", label: "Cover PDF" },
           { key: "cover-split", label: "Cover PDF (front + back, 8.5×11)" },
+          { key: "book-full", label: "Full book PDF (every page, 8.5×11)" },
+          { key: "book-full-no-blanks", label: "Full book PDF without blanks (8.5×11)" },
         ]
       : []
     : [{ key: "book", label: "Book PDF" }];

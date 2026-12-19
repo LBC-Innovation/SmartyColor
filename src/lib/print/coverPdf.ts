@@ -134,31 +134,70 @@ export function drawCoverCredit(page: PDFPage, input: { backgroundColor: string;
 /**
  * The cover spread as two letter pages (8.5 × 11″, trimmed, no bleed): page 1 the front cover,
  * page 2 the back. Cut from the saved Lulu cover file, so it matches what was sent to the printer
- * exactly. The spread is [bleed | back | spine | front | bleed] and the front sits one bleed in from
- * the right edge, so the cut needs only the page's own size, not the binding or page count.
+ * exactly.
  */
 export async function splitCoverPdf(coverPdf: Uint8Array): Promise<Uint8Array> {
-  const source = await PDFDocument.load(coverPdf);
-  const spread = source.getPage(0);
+  return buildLetterBookPdf(coverPdf, null);
+}
+
+/**
+ * The whole book as one PDF of 8.5 × 11″ pages, in reading order: front cover, every interior page,
+ * back cover. Made from the two files sent to the printer. Interior pages of an edge-to-edge book
+ * carry bleed (8.75 × 11.25″), so every page is cut to its centred trim box.
+ */
+export async function buildFullBookPdf(
+  coverPdf: Uint8Array,
+  interiorPdf: Uint8Array,
+  /** Which interior pages to keep, by index; omitted keeps them all. */
+  keepPage?: (index: number) => boolean,
+): Promise<Uint8Array> {
+  return buildLetterBookPdf(coverPdf, interiorPdf, keepPage);
+}
+
+const TRIM_W_PT = BOOK_TRIM_WIDTH_IN * POINTS_PER_INCH;
+const TRIM_H_PT = BOOK_TRIM_HEIGHT_IN * POINTS_PER_INCH;
+
+/** The centred trim box of a page at or above trim size (an exact-trim page is its own box). */
+function centredTrimBox(page: PDFPage) {
+  const { width, height } = page.getSize();
+  const left = Math.max(0, (width - TRIM_W_PT) / 2);
+  const bottom = Math.max(0, (height - TRIM_H_PT) / 2);
+  return { left, bottom, right: Math.min(width, left + TRIM_W_PT), top: Math.min(height, bottom + TRIM_H_PT) };
+}
+
+/**
+ * Front cover, then the interior's pages (if any), then the back cover, each on its own letter page.
+ * The spread is [bleed | back | spine | front | bleed] and the front sits one bleed in from the right
+ * edge, so the cover cut needs only the page's own size, not the binding or page count.
+ */
+async function buildLetterBookPdf(
+  coverPdf: Uint8Array,
+  interiorPdf: Uint8Array | null,
+  keepPage?: (index: number) => boolean,
+): Promise<Uint8Array> {
+  const spread = (await PDFDocument.load(coverPdf)).getPage(0);
   const { width, height } = spread.getSize();
   const bleed = COVER_BLEED_IN * POINTS_PER_INCH;
-  const trimW = BOOK_TRIM_WIDTH_IN * POINTS_PER_INCH;
-  const trimH = BOOK_TRIM_HEIGHT_IN * POINTS_PER_INCH;
   const bottom = bleed;
-  const top = Math.min(height, bleed + trimH);
-  const frontLeft = width - bleed - trimW;
+  const top = Math.min(height, bleed + TRIM_H_PT);
+  const frontLeft = width - bleed - TRIM_W_PT;
 
   const pdf = await PDFDocument.create();
   const [front, back] = await pdf.embedPages(
     [spread, spread],
     [
-      { left: frontLeft, bottom, right: frontLeft + trimW, top },
-      { left: bleed, bottom, right: bleed + trimW, top },
+      { left: frontLeft, bottom, right: frontLeft + TRIM_W_PT, top },
+      { left: bleed, bottom, right: bleed + TRIM_W_PT, top },
     ],
   );
-  for (const panel of [front, back]) {
-    const page = pdf.addPage([trimW, trimH]);
-    page.drawPage(panel, { x: 0, y: 0, width: trimW, height: trimH });
+  const interiorPages = (interiorPdf ? (await PDFDocument.load(interiorPdf)).getPages() : []).filter(
+    (_, i) => !keepPage || keepPage(i),
+  );
+  const inner = interiorPages.length ? await pdf.embedPages(interiorPages, interiorPages.map(centredTrimBox)) : [];
+
+  for (const panel of [front, ...inner, back]) {
+    const page = pdf.addPage([TRIM_W_PT, TRIM_H_PT]);
+    page.drawPage(panel, { x: 0, y: 0, width: TRIM_W_PT, height: TRIM_H_PT });
   }
   return pdf.save();
 }
