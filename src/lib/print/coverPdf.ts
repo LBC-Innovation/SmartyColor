@@ -15,7 +15,7 @@ import {
   coverCreditOrigin,
 } from "@/lib/print/coverCredit";
 import { COVER_PHOTOS_NOTE, qrPanelPath, roundedSquarePath } from "@/lib/print/coverPhotosNote";
-import { POINTS_PER_INCH } from "@/lib/print/pageLayout";
+import { BOOK_TRIM_HEIGHT_IN, BOOK_TRIM_WIDTH_IN, POINTS_PER_INCH } from "@/lib/print/pageLayout";
 
 /**
  * Lulu's cover file: one page holding back cover, spine and front cover side by
@@ -129,4 +129,36 @@ export function drawCoverCredit(page: PDFPage, input: { backgroundColor: string;
     const c = hexToRgb(petal.fill);
     page.drawSvgPath(petal.d, { ...heartAt, color: rgb(c.r, c.g, c.b) });
   }
+}
+
+/**
+ * The cover spread as two letter pages (8.5 × 11″, trimmed, no bleed): page 1 the front cover,
+ * page 2 the back. Cut from the saved Lulu cover file, so it matches what was sent to the printer
+ * exactly. The spread is [bleed | back | spine | front | bleed] and the front sits one bleed in from
+ * the right edge, so the cut needs only the page's own size, not the binding or page count.
+ */
+export async function splitCoverPdf(coverPdf: Uint8Array): Promise<Uint8Array> {
+  const source = await PDFDocument.load(coverPdf);
+  const spread = source.getPage(0);
+  const { width, height } = spread.getSize();
+  const bleed = COVER_BLEED_IN * POINTS_PER_INCH;
+  const trimW = BOOK_TRIM_WIDTH_IN * POINTS_PER_INCH;
+  const trimH = BOOK_TRIM_HEIGHT_IN * POINTS_PER_INCH;
+  const bottom = bleed;
+  const top = Math.min(height, bleed + trimH);
+  const frontLeft = width - bleed - trimW;
+
+  const pdf = await PDFDocument.create();
+  const [front, back] = await pdf.embedPages(
+    [spread, spread],
+    [
+      { left: frontLeft, bottom, right: frontLeft + trimW, top },
+      { left: bleed, bottom, right: bleed + trimW, top },
+    ],
+  );
+  for (const panel of [front, back]) {
+    const page = pdf.addPage([trimW, trimH]);
+    page.drawPage(panel, { x: 0, y: 0, width: trimW, height: trimH });
+  }
+  return pdf.save();
 }
