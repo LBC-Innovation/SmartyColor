@@ -685,11 +685,14 @@ export async function downloadOrderPdf(
  * Admin (support): save a customer's order file: `interior` / `cover` are the print-ready PDFs
  * sent to the printer; with no `file`, the digital (or Walgreens) book PDF.
  */
+/** The print files an admin can download for a printed order (see the admin order PDF route). */
+export type AdminOrderFile = "interior" | "interior-no-blanks" | "cover" | "cover-split" | "book-full" | "book-full-no-blanks";
+
 export function adminDownloadOrderPdf(
   userId: string,
   orderId: string,
   fileName: string,
-  file?: "interior" | "cover" | "cover-split" | "book-full" | "book-full-no-blanks",
+  file?: AdminOrderFile,
 ): Promise<ApiResult<true>> {
   return savePdf(`/api/admin/users/${userId}/purchases/${orderId}/pdf${file ? `?file=${file}` : ""}`, fileName);
 }
