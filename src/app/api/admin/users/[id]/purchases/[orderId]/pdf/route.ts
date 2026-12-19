@@ -1,37 +1,73 @@
+import { PDFDocument } from "pdf-lib";
 import { jsonError } from "@/lib/api/respond";
 import { requireAuthRequest } from "@/lib/auth/routeHelpers";
-import { splitCoverPdf } from "@/lib/print/coverPdf";
+import { isBlankPrintPage } from "@/lib/orders/blankBacks";
+import { buildFullBookPdf, splitCoverPdf } from "@/lib/print/coverPdf";
 import { getDigitalOrderPdf } from "@/server/digitalBookService";
-import { getPrintOrderFilePath } from "@/server/ordersService";
+import { getPrintOrderFilePath, getPrintOrderPages } from "@/server/ordersService";
 import { getObjectBytes } from "@/server/storage/libraryFiles";
 
 type Params = { params: Promise<{ id: string; orderId: string }> };
 
-async function loadPdf(userId: string, orderId: string, file: string | null) {
-  if (file !== "interior" && file !== "cover" && file !== "cover-split") {
-    return getDigitalOrderPdf(userId, orderId, { admin: true });
-  }
-  const split = file === "cover-split";
-  const found = await getPrintOrderFilePath(userId, orderId, split ? "cover" : file, { admin: true });
+type PrintFile = "interior" | "cover";
+type PdfResult = { data: { bytes: Uint8Array; title: string } | null; error: { message: string; code?: string } | null };
+
+/** One of the print-ready files sent to the printer, read from storage. */
+async function loadPrintFile(userId: string, orderId: string, file: PrintFile): Promise<PdfResult> {
+  const found = await getPrintOrderFilePath(userId, orderId, file, { admin: true });
   if (found.error) return { data: null, error: found.error };
-  let bytes: Uint8Array;
   try {
-    bytes = (await getObjectBytes(found.data!.path)).bytes;
+    return { data: { bytes: (await getObjectBytes(found.data!.path)).bytes, title: found.data!.title }, error: null };
   } catch {
     return { data: null, error: { message: "Print file not found in storage", code: "NOT_FOUND" } };
   }
-  if (!split) return { data: { bytes, title: found.data!.title }, error: null };
-  try {
-    return { data: { bytes: await splitCoverPdf(bytes), title: `${found.data!.title} front and back` }, error: null };
-  } catch {
-    return { data: null, error: { message: "The cover file couldn't be split into pages" } };
+}
+
+async function loadPdf(userId: string, orderId: string, file: string | null): Promise<PdfResult> {
+  if (file === "interior" || file === "cover") return loadPrintFile(userId, orderId, file);
+
+  if (file === "cover-split") {
+    const cover = await loadPrintFile(userId, orderId, "cover");
+    if (cover.error) return cover;
+    try {
+      return { data: { bytes: await splitCoverPdf(cover.data!.bytes), title: `${cover.data!.title} front and back` }, error: null };
+    } catch {
+      return { data: null, error: { message: "The cover file couldn't be split into pages" } };
+    }
   }
+
+  if (file === "book-full" || file === "book-full-no-blanks") {
+    const noBlanks = file === "book-full-no-blanks";
+    const [cover, interior, pages] = await Promise.all([
+      loadPrintFile(userId, orderId, "cover"),
+      loadPrintFile(userId, orderId, "interior"),
+      noBlanks ? getPrintOrderPages(userId, orderId) : null,
+    ]);
+    if (cover.error) return cover;
+    if (interior.error) return interior;
+    if (pages?.error) return { data: null, error: pages.error };
+    const title = cover.data!.title.replace(/ cover$/, "");
+    try {
+      const keep = pages ? (i: number) => !isBlankPrintPage(pages.data![i]) : undefined;
+      if (pages && (await PDFDocument.load(interior.data!.bytes)).getPageCount() !== pages.data!.length) {
+        return { data: null, error: { message: "The interior file and the order's page list don't match", code: "INVALID_STATE" } };
+      }
+      const bytes = await buildFullBookPdf(cover.data!.bytes, interior.data!.bytes, keep);
+      return { data: { bytes, title: `${title} full book${noBlanks ? " no blanks" : ""}` }, error: null };
+    } catch {
+      return { data: null, error: { message: "The print files couldn't be joined into one book" } };
+    }
+  }
+
+  return getDigitalOrderPdf(userId, orderId, { admin: true });
 }
 
 /**
  * Admin (support): download the file a customer's order produced: with `?file=interior|cover`
  * one of the print-ready PDFs sent to the printer, with `?file=cover-split` that cover as two
- * 8.5 × 11″ pages (front, then back), otherwise the digital / Walgreens book PDF
+ * 8.5 × 11″ pages (front, then back), with `?file=book-full` the whole book as 8.5 × 11″ pages
+ * (front, every interior page, back), with `?file=book-full-no-blanks` the same without the
+ * empty pages and one-sided backs, otherwise the digital / Walgreens book PDF
  * the customer downloads themselves.
  */
 export async function GET(request: Request, { params }: Params) {

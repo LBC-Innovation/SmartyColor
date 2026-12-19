@@ -27,6 +27,7 @@ import {
   printOrderPaths,
 } from "@/server/printBookService";
 import { getSupabaseAdmin } from "@/lib/supabase/service";
+import { parsePages } from "@/server/digitalBookService";
 import { quoted, recordActivity } from "@/server/activityService";
 import { luluConfigured } from "@/server/lulu/config";
 import { pricePrintOrder } from "@/server/pricingService";
@@ -2066,6 +2067,20 @@ export async function getPrintOrderFilePath(
   }
   const title = (data.project_title as string | null)?.trim() || "coloring-book";
   return { data: { path, title: `${title} ${file}` }, error: null };
+}
+
+/** A printed order's saved page list: one entry per page of its interior file, in order. */
+export async function getPrintOrderPages(userId: string, orderId: string): Promise<ApiResult<DigitalBookPage[]>> {
+  const { data, error } = await getSupabaseAdmin()
+    .from("book_orders")
+    .select("print_pages")
+    .eq("id", orderId)
+    .eq("user_id", userId)
+    .maybeSingle();
+  if (error) return { data: null, error: { message: error.message } };
+  const pages = parsePages(data?.print_pages, Number.MAX_SAFE_INTEGER);
+  if (!pages) return { data: null, error: { message: "This order's page list wasn't found", code: "NOT_FOUND" } };
+  return { data: pages, error: null };
 }
 
 /** Signed upload for the front cover image; only while the order is still a draft. */

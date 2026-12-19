@@ -26,3 +26,12 @@ export function orderPagesLabel(
   const printed = options?.withPrinted ? ` (${pageCount} printed)` : "";
   return `${pages} ${pages === 1 ? "page" : "pages"} · ${options?.lined ? "lined" : "blank"} backs${printed}`;
 }
+
+/**
+ * A page left out of the "without blanks" book: every back of a one-sided page (empty or lined)
+ * and every empty page, fill or added. Lined pages the customer added stay. A placed order no
+ * longer marks which empty pages were automatic fill, so all of them go.
+ */
+export function isBlankPrintPage(page: DigitalBookPage): boolean {
+  return page.kind === "blank" && (page.back === true || page.variant !== "lined");
+}
